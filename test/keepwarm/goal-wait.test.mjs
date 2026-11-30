@@ -52,7 +52,7 @@ function setup(o = {}) {
   const now = clock.now;
   const config = createConfigSource({ home, now, statEveryMs: 0 });
   const codex = o.codex ?? fakePinger(CODEX_USAGE);
-  const warmer = createWarmer({ piAi, convertToLlm: identity, now, codex });
+  const warmer = createWarmer({ piAi, convertToLlm: identity, now, codex, claude: fakePinger(USAGE_50K) });
   const controller = createController({
     pi,
     deps: {
@@ -339,7 +339,7 @@ for (const [name, setupOpts, prepare, reason] of [
   ],
   [
     "prefix_unsafe",
-    { deps: { warmProbe: async () => ({ reason: "prefix_unsafe", detail: null }) } },
+    { model: models.claudeSdkOauth, deps: { warmProbe: async () => ({ reason: "prefix_unsafe", detail: null }) } },
     async (h) => {
       await h.humanTurn();
       await h.drain();

@@ -4,29 +4,17 @@
 // messages -> the REAL ExtensionRunner.emitContext with the REAL compaction builtin handler -> the REAL convertToLlm.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { loadBuiltin } from "./fixtures/senpi-engine.mjs";
 import { createHarness } from "./harness.mjs";
 import { startKeepalive } from "../extension/keepalive.mjs";
-import { hhmm, senpiDistCandidates } from "../extension/core.mjs";
+import { hhmm } from "../extension/core.mjs";
 
 const T0 = Date.UTC(2026, 9, 7, 3, 0, 0);
 const RESET = T0 + 3600000;
 const GOAL = { id: "g1", status: "active", objective: "work" };
-const dist = senpiDistCandidates().find((d) => existsSync(join(d, "core", "extensions", "runner.js")));
-const skip = dist ? false : "senpi dist not found";
 
 async function realRunner() {
-  const load = (p) => import(pathToFileURL(join(dist, p)).href);
-  const { ExtensionRunner } = await load("core/extensions/runner.js");
-  const { loadExtensionFromFactory, createExtensionRuntime } = await load("core/extensions/loader.js");
-  const { createEventBus } = await load("core/event-bus.js");
-  const compaction = (await load("core/extensions/builtin/compaction/index.js")).default;
-  const { convertToLlm } = await load("core/messages.js");
-  const bus = createEventBus();
-  const runtime = createExtensionRuntime();
-  const ext = await loadExtensionFromFactory(compaction, process.cwd(), bus, runtime, "<compaction>");
+  const { ext, ExtensionRunner, runtime, bus, convertToLlm } = await loadBuiltin("compaction", process.cwd());
   const runner = new ExtensionRunner([ext], runtime, process.cwd(), {}, {}, bus);
   runner.createContext = () => ({
     getContextUsage: () => undefined,
@@ -43,7 +31,7 @@ const request = async (runner, h) => JSON.stringify(await runner.modelMessages([
   ...h.sentMessages.map(({ msg }, i) => ({ role: "custom", customType: msg.customType, content: msg.content, display: msg.display, timestamp: 2 + i })),
 ]));
 
-test("no keepalive notice text reaches the request at park start, goal held, or after release", { skip }, async () => {
+test("no keepalive notice text reaches the request at park start, goal held, or after release", async () => {
   const runner = await realRunner();
   const h = createHarness({ now: T0, goal: null });
   try {
@@ -68,7 +56,7 @@ test("no keepalive notice text reaches the request at park start, goal held, or 
 });
 
 // F3 P1: a no-goal park posts the same no-goal text into the widget and never a message, so it cannot reach the model.
-test("no-goal park notice is widget-only: never a message, never in the request", { skip }, async () => {
+test("no-goal park notice is widget-only: never a message, never in the request", async () => {
   const runner = await realRunner();
   const h = createHarness({ now: T0, goal: null });
   try {
@@ -84,7 +72,7 @@ test("no-goal park notice is widget-only: never a message, never in the request"
   } finally { h.cleanup(); }
 });
 
-test("sanity: a posted custom message reaches the model as a plain user message", { skip }, async () => {
+test("sanity: a posted custom message reaches the model as a plain user message", async () => {
   const runner = await realRunner();
   const out = await runner.modelMessages([{ role: "custom", customType: "x", content: "LEAK", display: true, timestamp: 1 }]);
   assert.equal(out[0].role, "user");

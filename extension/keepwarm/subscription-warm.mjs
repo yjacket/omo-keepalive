@@ -29,14 +29,18 @@ export function findSenpiRoot({
   listDir = (dir) => readdirSync(dir),
   readText = (file) => readFileSync(file, "utf8"),
 } = {}) {
-  if (env.OMO_KEEPWARM_SENPI_ROOT && exists(join(env.OMO_KEEPWARM_SENPI_ROOT, SUB, "options.js"))) return env.OMO_KEEPWARM_SENPI_ROOT;
+  const isRoot = (root) => exists(join(root, SUB, "options.js")) || exists(join(root, "dist/bundle/model-coverage.js"));
+  if (env.OMO_KEEPWARM_SENPI_ROOT && isRoot(env.OMO_KEEPWARM_SENPI_ROOT)) return env.OMO_KEEPWARM_SENPI_ROOT;
   const installs = [];
   for (const arg of argv.slice(1)) {
     const norm = String(arg).replace(/\\/g, "/");
     const at = norm.indexOf("/@code-yeongyu/senpi/");
     if (at !== -1) installs.push(norm.slice(0, at + "/@code-yeongyu/senpi".length));
   }
-  const install = installs.find((root) => exists(join(root, SUB, "options.js"))) ?? null;
+  // A snapshot can be launched directly, without @code-yeongyu/senpi in argv[1].
+  const cliRoot = argv[1]?.replaceAll("\\", "/").match(/^(.*)\/dist\/(?:bundle\/)?cli\.js$/)?.[1];
+  if (cliRoot && isRoot(cliRoot)) installs.unshift(cliRoot);
+  const install = installs.find(isRoot) ?? null;
   if (install === null) return null;
   const agentDir = env.OMO_CODING_AGENT_DIR || env.SENPI_CODING_AGENT_DIR || env.PI_CODING_AGENT_DIR || join(homedir(), ".omo", "agent");
   const runtime = join(agentDir, "runtime");
@@ -45,7 +49,7 @@ export function findSenpiRoot({
   try { builds = listDir(runtime); } catch { return install; }
   for (const build of builds) {
     const dir = join(runtime, build);
-    if (!exists(join(dir, "claims", String(pid))) || !exists(join(dir, SUB, "options.js"))) continue;
+    if (!exists(join(dir, "claims", String(pid))) || !isRoot(dir)) continue;
     try {
       const marker = JSON.parse(readText(join(dir, "runtime-snapshot.json")));
       if (typeof marker?.installPackageDir === "string" && same(marker.installPackageDir, install)) return dir;
@@ -57,6 +61,11 @@ export function findSenpiRoot({
 }
 
 async function loadSenpiModules(root) {
+  // model-coverage exports registration/settings, not the trace-free fork builder or binding
+  // fingerprint. streamAnthropicSubscription is a real turn, not a substitute for a fork.
+  if (!existsSync(join(root, SUB, "options.js")) && existsSync(join(root, "dist/bundle/model-coverage.js"))) {
+    return { unsupportedFork: "Bundled senpi does not export the Claude fork query options and binding fingerprint builders" };
+  }
   const load = (name) => import(pathToFileURL(join(root, SUB, name)).href);
   // Claude CLI-store accounts (senpi 2026.10.31-1+); an older senpi has neither module.
   const optional = (name) => load(name).catch(() => null);
@@ -108,7 +117,7 @@ export async function loadHostDeps(root = findSenpiRoot()) {
   const index = findPiAiFile(root, join("dist", "index.js"));
   const [piAi, messages] = await Promise.all([
     index ? import(pathToFileURL(index).href) : null,
-    import(pathToFileURL(join(root, "dist", "core", "messages.js")).href),
+    import(pathToFileURL(join(root, existsSync(join(root, "dist/core/messages.js")) ? "dist/core/messages.js" : "dist/bundle/index.js")).href),
   ]);
   return { piAi, convertToLlm: messages.convertToLlm };
 }
@@ -224,6 +233,7 @@ export function createClaudeForkPinger({
     if (!senpiRoot) return null;
     modules ??= await load(senpiRoot);
     const m = modules;
+    if (m.unsupportedFork) return { reason: "fork_builder_unavailable", detail: m.unsupportedFork };
     const sessionFile = ctx.sessionManager.getSessionFile?.();
     if (!sessionFile) return { reason: "no_sdk_binding", detail: "session has no file" };
     const binding = await m.bindingStore.readStoredBinding(sessionFile);
@@ -249,6 +259,7 @@ export function createClaudeForkPinger({
     if (!senpiRoot) throw unsupported("senpi install not found");
     modules ??= await load(senpiRoot);
     const m = modules;
+    if (m.unsupportedFork) throw unsupported(m.unsupportedFork);
     const sessionFile = ctx.sessionManager.getSessionFile?.();
     if (!sessionFile) throw unsupported("session has no file");
     const binding = await m.bindingStore.readStoredBinding(sessionFile);

@@ -167,7 +167,7 @@ export function install(core) {
   };
 
   // null = unknown. A session that never issued a spawn call cannot have children, so no report means zero.
-  const childCount = (ctx) => {
+  const childCount = (branch) => {
     let seen = false;
     let sum = 0;
     for (const source of CHILD_WAKE_SOURCES) {
@@ -177,13 +177,13 @@ export function install(core) {
       sum += wake.get(source);
     }
     if (seen) return sum;
-    return spawnSeen || spawnCallsIn(ctx?.sessionManager?.getBranch?.()) ? null : 0;
+    return spawnSeen || spawnCallsIn(branch) ? null : 0;
   };
 
   // Why exiting now would kill background work, or null when nothing is running. Every non-child source the
   // runtime reports (detached eval cells, background bash, monitors, ...) counts; an unreadable count is busy.
-  const busyReason = (ctx) => {
-    const children = childCount(ctx);
+  const busyReason = (branch) => {
+    const children = childCount(branch);
     if (children === null) return "children-unknown";
     if (children !== 0) return "children-running";
     for (const [source, count] of wake) {
@@ -232,7 +232,18 @@ export function install(core) {
         return hold("start-gate");
       }
       startGate = null;
-      const background = busyReason(ctx);
+      let branch;
+      if (!spawnSeen && ![...CHILD_WAKE_SOURCES].some((source) => wake.has(source))) {
+        try { branch = await ctx?.sessionManager?.getBranch?.(); }
+        catch (error) {
+          if (gone()) return;
+          core.recordError("park-exit-history", error);
+          return hold("children-unknown");
+        }
+      }
+      if (gone() || !wantsExit()) return;
+      if (drained) return hold("awaiting-settle");
+      const background = busyReason(branch);
       if (background) return hold(background);
       if (ctx?.isIdle?.() !== true || ctx?.hasPendingMessages?.() === true) return hold("busy");
       const cwd = String(ctx?.cwd ?? ctx?.sessionManager?.getCwd?.() ?? process.cwd());
@@ -413,8 +424,10 @@ export function install(core) {
     }
     p.relaunchReparks = 0;
     core.persist();
+    const epoch = core.sessionEpoch;
     const goal = await core.readGoal(ctx);
-    if (goal?.status === "active" && trailingContinuations(ctx?.sessionManager?.getBranch?.()) >= GOAL_CONTINUATION_CAP) {
+    if (goal?.status === "active" && trailingContinuations(await ctx?.sessionManager?.getBranch?.()) >= GOAL_CONTINUATION_CAP
+      && epoch === core.sessionEpoch) {
       core.pi.sendUserMessage(core.texts.resetResume);
     }
   }

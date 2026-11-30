@@ -23,7 +23,7 @@ const STOP_WORD = {
   last_turn_aborted: "취소 뒤", aborted: "취소", timeout: "실패", provider_error: "실패", auth: "실패", unsupported: "실패",
   rate_limit: "실패", prefix_mismatch: "맥락 바뀜", no_prefix: "기준 없음", context_unknown: "맥락 모름", config_off: "꺼짐",
   session_parked: "세션 닫힘", clock_anomaly: "시계 이상", late_tick: "늦음", internal_error: "실패",
-  no_sdk_binding: "기준 없음", prefix_unsafe: "다른 확장",
+  no_sdk_binding: "기준 없음", prefix_unsafe: "다른 확장", fork_builder_unavailable: "엔진 포크 미지원",
 };
 
 // Why the wait for the next turn is not warming yet, from the snapshot's goalWait.

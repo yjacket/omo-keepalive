@@ -45,6 +45,7 @@ const refusal = (id, timestamp) => assistant(id, {
 
 test("a goal keepalive restarted that stops on a refusal is shown and announced once, and nothing is re-sent", async () => {
   const s = setup();
+  s.h.ctx.sessionManager.getBranch = async () => s.branch;
   try {
     await parkAndResume(s);
     const sentBefore = s.h.sentUserMessages.length;

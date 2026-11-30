@@ -25,7 +25,7 @@ jobs:
           node -e '
             const p = require("path"), fs = require("fs"), os = require("os");
             const g = p.join(os.homedir(), ".bun", "install", "global", "node_modules");
-            for (const f of ["omo-ai/bin/omo.js", "@code-yeongyu/senpi/dist/core/extensions/runner.js", "@code-yeongyu/senpi/dist/core/extensions/builtin/goal/store.js"])
+            for (const f of ["omo-ai/bin/omo.js", "@code-yeongyu/senpi/package.json"])
               if (!fs.existsSync(p.join(g, f))) throw new Error("missing " + p.join(g, f));
             const line = "OMO_BIN=" + p.join(g, "omo-ai", "bin", "omo.js");
             console.log(line);

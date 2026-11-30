@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHarness } from "./harness.mjs";
+import { installedEngine, loadBuiltin } from "./fixtures/senpi-engine.mjs";
 import { startKeepalive } from "../extension/keepalive.mjs";
 import { createSenpiGoalStore, senpiDistCandidates } from "../extension/core.mjs";
 
@@ -73,31 +75,44 @@ test("goal store is found through OMO_BIN when argv[1] is not inside senpi, and 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-// The installed senpi, when present: its real store.js/store-ref.js and its real on-disk goal file format.
-const REAL_ARGV1 = join(homedir(), ".bun", "install", "global", "node_modules", "@code-yeongyu", "senpi", "dist", "bundle", "cli.js");
-const realDist = join(REAL_ARGV1, "..", "..");
-
-test("against senpi's real store: the goal file written by senpi is read, paused and re-activated on disk", { skip: !existsSync(join(realDist, ...GOAL_REL, "store.js")) }, async () => {
-  const dir = tmp();
+test("against senpi's real store: keepalive parks and releases a goal that get_goal then reads", async (t) => {
+  const h = createHarness({ sessionId: "sid-real", now: T0 });
+  const dir = h.tmpHome, ctx = h.ctx;
   try {
-    const sessionManager = { getSessionFile: () => join(dir, "s.jsonl"), getSessionDir: () => dir, getSessionId: () => "sid-real", getCwd: () => dir };
-    const real = await import(pathToFileURL(join(realDist, ...GOAL_REL, "store.js")).href);
-    const refs = await import(pathToFileURL(join(realDist, ...GOAL_REL, "store-ref.js")).href);
-    const ref = refs.goalStoreRef(sessionManager, dir);
-    const created = await real.createGoal(ref, "tiny goal");
-    const store = createSenpiGoalStore({ env: {}, argv1: REAL_ARGV1 });
-    const ctx = { sessionManager, cwd: dir };
-    const onDisk = () => {
-      const file = readdirSync(join(dir, "extensions", "goal")).find((name) => name.endsWith(".json"));
-      return JSON.parse(readFileSync(join(dir, "extensions", "goal", file), "utf8")).goal;
-    };
-    assert.equal((await store.read(ctx)).id, created.id);
-    await store.setStatus(ctx, "paused");
+    ctx.hasUI = false;
+    Object.assign(ctx.sessionManager, { getSessionFile: () => join(dir, "s.jsonl"), getSessionDir: () => dir });
+    ctx.goalStoreFile = join(dir, "extensions/goal/sid-real.json");
+    const { ext } = await loadBuiltin("goal", dir);
+    const tool = async (name, args) => (await ext.tools.get(name).definition.execute("offline", args, undefined, undefined, ctx)).details.goal;
+    assert.equal((await tool("create_goal", { objective: "tiny goal" })).status, "active");
+    const onDisk = () => JSON.parse(readFileSync(ctx.goalStoreFile, "utf8")).goal;
+    const created = onDisk();
+    const store = createSenpiGoalStore({ env: {}, argv1: installedEngine().argv1 });
+    assert.deepEqual(await store.read(ctx), created);
+    const core = startKeepalive(h.pi, h.deps({ goalStore: store }));
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+    // Seed a crashed engine writer. Only a writer that contends on senpi's actual lock will
+    // reclaim the empty lock directory and replace/retire its adjacent owner token.
+    const digest = createHash("sha256").update(basename(ctx.goalStoreFile)).digest("hex").slice(0, 40);
+    const lock = join(dirname(ctx.goalStoreFile), `.goal-lock-${digest}`);
+    mkdirSync(lock);
+    writeFileSync(`${lock}.owner`, "crashed-holder");
+    utimesSync(lock, 1, 1);
+    await core.park({ state: "park-wait", window: "five_hour", resetAt: RESET, reason: "5h 95%" });
+    assert.equal(existsSync(lock) || existsSync(`${lock}.owner`), false);
+    assert.equal(core.state.pausedByKeepalive, created.id);
     assert.equal(onDisk().status, "paused");
-    assert.equal((await store.read(ctx)).status, "paused");
-    await store.setStatus(ctx, "active");
+    assert.ok(onDisk().updatedAt > created.updatedAt);
+    assert.equal(onDisk().lastStartedAt, undefined);
+    assert.equal((await tool("get_goal", {})).status, "paused");
+    await core.release({ reason: "test" });
+    assert.equal(await core.releaseOwnedGoal({ reason: "test" }), true);
     assert.equal(onDisk().status, "active");
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+    assert.equal(onDisk().lastStartedAt, onDisk().updatedAt);
+    assert.equal((await tool("get_goal", {})).status, "active");
+    assert.equal(onDisk().id, created.id);
+    t.diagnostic("senpi create_goal: active -> keepalive park -> senpi get_goal: paused -> keepalive release -> senpi get_goal: active (same id)");
+  } finally { h.cleanup(); }
 });
 
 function parked({ goal } = {}) {
@@ -110,6 +125,35 @@ function parked({ goal } = {}) {
   const core = startKeepalive(h.pi, h.deps({ readUsage: reader }));
   return { h, core };
 }
+
+test("Promise-backed session history establishes prior turns and the subscription lane without a selected model", async () => {
+  const { h, core } = parked();
+  h.ctx.model = undefined;
+  h.ctx.sessionManager.getBranch = async () => [{ type: "message", message: { role: "assistant", api: "claude-sdk-oauth" } }];
+  try {
+    await h.fire("session_start", { type: "session_start" });
+    assert.equal(core.state.hadPriorTurns, true);
+    assert.equal(core.lane.provider, "anthropic-subscription");
+    assert.equal(core.isParked(), true);
+    assert.equal(core.isLatecomer(), false);
+  } finally { h.cleanup(); }
+});
+
+test("a history read completing after shutdown cannot apply the retired session", async () => {
+  const { h, core } = parked();
+  const entered = Promise.withResolvers(), read = Promise.withResolvers();
+  h.ctx.sessionManager.getBranch = () => { entered.resolve(); return read.promise; };
+  try {
+    const starting = core.handleSessionStart({}, h.ctx);
+    await entered.promise;
+    core.handleSessionShutdown();
+    read.resolve([{ type: "message", message: { role: "assistant" } }]);
+    await starting;
+    assert.equal(core.sessionId, null);
+    assert.equal(core.state.hadPriorTurns, false);
+    assert.equal(core.isParked(), false);
+  } finally { h.cleanup(); }
+});
 
 test("IS-1: a failed pause does not unblock spawns while the goal is active and the account is parked", async () => {
   const { h, core } = parked({ goal: { id: "g1", status: "active", objective: "work" } });
