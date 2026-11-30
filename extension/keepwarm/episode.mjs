@@ -306,8 +306,8 @@ export function createController({ pi, deps }) {
   }
 
   // Anchor and last turn estimated from the persisted history (no provider request seen yet).
-  function estimateFromHistory(ctx) {
-    const messages = ctx?.sessionManager?.buildSessionContext?.()?.messages ?? [];
+  function estimateFromHistory(history) {
+    const messages = history?.messages ?? [];
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
       if (m?.role !== "assistant") continue;
@@ -327,13 +327,13 @@ export function createController({ pi, deps }) {
     );
   }
 
-  function activate(ctx, atStart) {
+  function activate(ctx, atStart, history) {
     activated = true;
     recorder = typeof deps.recorder === "function" ? deps.recorder(sessionId) : deps.recorder;
     status = typeof deps.status === "function" ? deps.status(sessionId) : deps.status;
     const scan = scanRecords();
     seq = scan.maxSeq;
-    estimateFromHistory(ctx);
+    estimateFromHistory(history);
     const reload = atStart && startReason === "reload";
     const saved = reload ? status.loadEpisode() : null;
     const restore = restorable(saved);
@@ -585,7 +585,7 @@ export function createController({ pi, deps }) {
   // matching fingerprint). Null when there is nothing to wait for; else a promise of null or { reason, detail }.
   // A probe that throws counts as no verdict: the ping repeats the same steps and reports the failure typed.
   function startWarmProbe(ctx, lane) {
-    if (config.get().mode !== "on" || lane.verified !== true || !warmer.available(lane.warmPath)) return null;
+    if (lane.warmPath !== "claude-sdk-fork" || config.get().mode !== "on" || lane.verified !== true || !warmer.available(lane.warmPath)) return null;
     const ac = new AbortController();
     const pending = warmProbe({ ctx, warmPath: lane.warmPath, signal: ac.signal });
     if (!pending) return null;
@@ -883,11 +883,13 @@ export function createController({ pi, deps }) {
     const startedAt = now();
     setPhase("PINGING");
     publish(true);
+    const history = await ctx.sessionManager.buildSessionContext();
+    if (g !== gen || ac.signal.aborted) return;
     const res = await warmer.ping({
       pi,
       ctx,
       model: ctx.model,
-      lastMessages: ctx.sessionManager.buildSessionContext().messages,
+      lastMessages: history.messages,
       expectPrefix: lastRealPrefix,
       signal: ac.signal,
       warmPath: lane.warmPath,
@@ -955,7 +957,10 @@ export function createController({ pi, deps }) {
       setPhase("INERT");
       return;
     }
-    activate(ctx, true);
+    const g = gen;
+    return Promise.resolve(ctx.sessionManager.buildSessionContext?.()).then((history) => {
+      if (g === gen) activate(ctx, true, history);
+    });
   }
 
   function onSessionShutdown(ev) {
@@ -1109,18 +1114,21 @@ export function createController({ pi, deps }) {
     if (ep && phase === "CLASSIFYING") classifyTurn(provenance.resolveUnattributed("agent_end"));
   }
 
-  function onAgentSettled(_ev, ctx) {
+  async function onAgentSettled(_ev, ctx) {
     if (phase === "DETACHED") return;
     ctxRef = ctx ?? ctxRef;
     if (phase === "INERT") {
       if (inertForGood) return;
       mode = config.get().mode;
       if (mode === "off") return;
-      if (!activated) activate(ctxRef, false);
+      const g = gen;
+      const history = await ctxRef.sessionManager.buildSessionContext?.();
+      if (g !== gen) return;
+      if (!activated) activate(ctxRef, false, history);
       else {
         // Nothing was tracked while inert: re-estimate, never reuse an old prefix.
         lastRealPrefix = null;
-        estimateFromHistory(ctxRef);
+        estimateFromHistory(history);
         setPhase("BUSY");
       }
     }

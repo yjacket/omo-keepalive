@@ -209,8 +209,9 @@ export function install(core) {
 
   core.onBoundary(async (ctx, kind) => {
     if (kind !== "agent_settled" || !core.enabled() || core.isVetoed?.() || core.isParked()) return;
-    const branch = ctx?.sessionManager?.getBranch?.();
-    if (!Array.isArray(branch)) return;
+    const epoch = core.sessionEpoch;
+    const branch = await ctx?.sessionManager?.getBranch?.();
+    if (epoch !== core.sessionEpoch || !Array.isArray(branch)) return;
     const last = lastAssistant(branch);
     if (last?.stopReason !== "error") return;
     syncLane();
@@ -219,7 +220,7 @@ export function install(core) {
     const key = String(branch.at(-1)?.id ?? branch.length);
     if (core.state.limitRescue?.key === key) return;
     const goal = await core.readGoal(ctx);
-    if (goal?.status !== "blocked" || !STALL_BLOCKS.has(goal.blockedReason)) return;
+    if (epoch !== core.sessionEpoch || goal?.status !== "blocked" || !STALL_BLOCKS.has(goal.blockedReason)) return;
     const streak = rescueStreak(branch);
     core.state.limitRescue = { key, at: now(), streak: streak + 1 };
     core.persist();
@@ -241,8 +242,8 @@ export function install(core) {
     if (kind !== "agent_settled" || !core.enabled() || core.isVetoed?.() || core.isParked()) return;
     const resumed = core.state.goalResume;
     if (!resumed) return;
-    const branch = ctx?.sessionManager?.getBranch?.();
-    if (!Array.isArray(branch)) return;
+    const branch = await ctx?.sessionManager?.getBranch?.();
+    if (core.state.goalResume !== resumed || !Array.isArray(branch)) return;
     const index = branch.findLastIndex((entry) => entry?.type === "message" && entry.message?.role === "assistant");
     const last = branch[index]?.message;
     if (!last || !REFUSAL.test(String(last.errorMessage ?? ""))) return;

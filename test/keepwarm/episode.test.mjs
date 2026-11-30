@@ -69,6 +69,8 @@ function setup(o = {}) {
       home,
       version: "0.1.0+test",
       onError: o.onError,
+      // A fake fork pinger has no SDK binding to probe on the installed host.
+      ...(o.warmer?.claude ? { warmProbe: () => null } : {}),
       ...(o.deps ?? {}),
     },
   });
@@ -705,6 +707,7 @@ function claudeWarm(answer) {
 test("27b a Claude segment the probe calls not warmable is ineligible before any ping, with the typed reason", async () => {
   const cases = [
     ["no_sdk_binding", "no Claude SDK session binding"],
+    ["fork_builder_unavailable", "Bundled senpi does not export the Claude fork query options and binding fingerprint builders"],
     ["prefix_unsafe", "prompt prefix preview handler not preview-safe"],
     ["prefix_mismatch", "system prompt differs from the bound SDK session"],
   ];
@@ -1371,6 +1374,15 @@ test("58 an extension-started turn (no input_disposition) settles and the new se
   assert.deepEqual(h.records("decision").map((d) => [d.segment, d.action, d.tAwayMin]), [[2, "would_warm", 5.5]]);
 });
 
+test("session start takes the refresh anchor from asynchronous history", async () => {
+  const h = setup();
+  h.ctx.sessionManager.buildSessionContext = async () => ({ messages: [
+    { role: "assistant", timestamp: START - MIN, stopReason: "stop", usage: USAGE_50K },
+  ] });
+  await h.start();
+  assert.equal(h.snap().realAnchorMs, START - MIN);
+});
+
 test("59 ping messages are the full buildSessionContext history and pass the prefix guard", async () => {
   const history = [
     { role: "user", content: "old-1", timestamp: START - 30 * MIN },
@@ -1379,6 +1391,7 @@ test("59 ping messages are the full buildSessionContext history and pass the pre
     { role: "assistant", content: "old-a2", stopReason: "stop", usage: USAGE_50K, timestamp: START - 19 * MIN },
   ];
   const h = setup({ config: ON_VERIFIED, ctxOpts: { messages: history } });
+  h.ctx.sessionManager.buildSessionContext = async () => ({ messages: h.ctx.state.messages });
   await h.openEpisode();
   await h.to(1);
   await h.input();

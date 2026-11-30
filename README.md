@@ -66,6 +66,8 @@ Values can be changed with `/keepalive set`; file edits reach every running sess
 
 Claude and Codex subscription sessions are kept warm while you are away, so the first turn after you return reads the cache.
 
+On omo-ai 5.1.88 (senpi 2026.11.29-4), the bundle no longer exposes the options and fingerprint builders needed for a safe Claude fork. `/keepalive` shows `엔진 포크 미지원` and sends no Claude ping. Codex warming and goal pause/resume are unaffected.
+
 - **Pings that leave no record.** Claude: the session's Claude Code session is resumed as a fork that is not persisted. Codex: the last request is re-sent with `store:false` under the same cache key. Nothing reaches the conversation, the transcript or other extensions.
 - **Interval.** From the last request (yours, a goal's or another extension's turn): Claude every 55 minutes, Codex every 15 minutes. The Codex subscription cache has no guaranteed lifetime and was gone after 25-30 minutes.
 - **How long.** Normally until the time set from your return habit; during a park-wait until the reset. One miss can be transient, so the next ping still goes out; a second miss in a row stops warming for that stretch.

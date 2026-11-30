@@ -115,6 +115,7 @@ import * as nodeFs from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { bundledGoalStore } from "./bundled-goal-store.mjs";
 import { decide, overWindows } from "./policy.mjs";
 import { readAuthJson, resolveLane } from "./lane.mjs";
 import { readUsage as defaultReadUsage } from "./usage.mjs";
@@ -227,6 +228,10 @@ export function createSenpiGoalStore({ env = process.env, argv1 = process.argv[1
     } catch {}
     for (const dist of senpiDistCandidates({ env, argv1 })) {
       const goal = join(dist, ...GOAL_REL);
+      const entry = join(dist, "bundle", "index.js");
+      if (!fs.existsSync(join(goal, "store.js")) && fs.existsSync(entry) && fs.existsSync(join(dist, "bundle", "runtime-manifest.json"))) {
+        return { bundled: bundledGoalStore(entry) };
+      }
       if (!fs.existsSync(join(goal, "store.js")) || !fs.existsSync(join(goal, "store-ref.js"))) continue;
       try {
         return {
@@ -245,11 +250,13 @@ export function createSenpiGoalStore({ env = process.env, argv1 = process.argv[1
     async read(ctx) {
       const loaded = await load();
       if (!loaded) throw new Error("senpi goal store unavailable");
+      if (loaded.bundled) return loaded.bundled.read(ctx);
       return loaded.store.readGoal(refOf(loaded, ctx));
     },
     async setStatus(ctx, status) {
       const loaded = await load();
       if (!loaded) throw new Error("senpi goal store unavailable");
+      if (loaded.bundled) return loaded.bundled.setStatus(ctx, status);
       return loaded.store.updateGoal(refOf(loaded, ctx), { status }, "user");
     },
   };
@@ -610,7 +617,8 @@ export function createCore(pi, { config, deps = {} } = {}) {
     async handleSessionStart(event, ctx) {
       if (vetoed) return;
       core.lastCtx = ctx;
-      const loaded = loadSession(ctx);
+      const loaded = await loadSession(ctx);
+      if (loaded === null) return; // session changed while reading history
       for (const fn of beforeStartFns) {
         let verdict;
         try { verdict = await fn(event, ctx); } catch (error) { core.state.lastError = { at: now(), where: "before-session-start", message: errText(error) }; }
@@ -634,7 +642,7 @@ export function createCore(pi, { config, deps = {} } = {}) {
     async handleTurnEnd(event, ctx) {
       if (vetoed) return;
       core.lastCtx = ctx;
-      startSession(ctx);
+      if (!await startSession(ctx)) return;
       core.state.hadPriorTurns = true;
       await boundary(ctx, "turn_end");
     },
@@ -644,7 +652,7 @@ export function createCore(pi, { config, deps = {} } = {}) {
       core.turn = null;
       goalRun = false;
       userRun = false;
-      startSession(ctx);
+      if (!await startSession(ctx)) return;
       await boundary(ctx, "agent_settled");
       if (pendingKick) {
         pendingKick = false;
@@ -672,7 +680,7 @@ export function createCore(pi, { config, deps = {} } = {}) {
       core.turn = null;
       pendingKick = false;
       core.lastCtx = ctx;
-      startSession(ctx);
+      if (!await startSession(ctx)) return;
       const continuation = event?.trigger === "extension" && typeof event.prompt === "string"
         && event.prompt.startsWith(GOAL_CONTINUATION_PREFIX);
       // trigger "extension" (triggerTurn custom message) and "delivery" (another session's message, agent-session.js:4294)
@@ -701,7 +709,7 @@ export function createCore(pi, { config, deps = {} } = {}) {
       if (event?.message?.role !== "custom" || userRun) return;
       goalRun = true; // a park landing later in this run blocks its remaining tool calls (handleToolCall)
       core.lastCtx = ctx;
-      startSession(ctx);
+      if (!await startSession(ctx)) return;
       if (!core.enabled() || !core.isParked() || core.blockAllToolsInTurn()) return;
       await raceBlock(ctx, true);
     },
@@ -806,12 +814,14 @@ export function createCore(pi, { config, deps = {} } = {}) {
     core.state.resumeHold = Object.keys(live).length > 0 ? { windows: live } : null;
   }
 
-  function startSession(ctx) {
-    if (loadSession(ctx)) applySession();
+  async function startSession(ctx) {
+    const loaded = await loadSession(ctx);
+    if (loaded) applySession();
+    return loaded !== null;
   }
 
   // Loads the session's state into memory only (no file write, no UI). Returns true for a newly seen session.
-  function loadSession(ctx) {
+  async function loadSession(ctx) {
     const sid = ctx?.sessionManager?.getSessionId?.();
     if (typeof sid !== "string" || sid === core.sessionId) return false;
     if (core.sessionId !== null) resetSession(); // /new or /resume inside one process
@@ -820,7 +830,11 @@ export function createCore(pi, { config, deps = {} } = {}) {
     const loaded = loadState({ homeDir, sessionId: sid, fs });
     core.startState = loaded ? Object.freeze(structuredClone(loaded)) : null;
     core.state = { ...freshState(), ...(loaded ?? {}), v: 1 };
-    const branch = ctx.sessionManager.getBranch?.() ?? [];
+    const epoch = core.sessionEpoch;
+    let branch;
+    try { branch = await ctx.sessionManager.getBranch?.(); }
+    catch (error) { if (epoch === core.sessionEpoch) core.recordError("session-history", error); }
+    if (epoch !== core.sessionEpoch) return null;
     if (Array.isArray(branch) && branch.some((e) => e?.type === "message" && e.message?.role === "assistant")) {
       core.state.hadPriorTurns = true;
     }
@@ -903,13 +917,15 @@ export function createCore(pi, { config, deps = {} } = {}) {
     try {
       lane = resolveLane({
         model: ctx?.model,
-        branch: ctx?.sessionManager?.getBranch?.() ?? [],
+        branch: ctx?.model?.api ? [] : await ctx?.sessionManager?.getBranch?.() ?? [],
         authJson: readAuthJson({ env, homeDir, fs }),
       });
     } catch (error) {
+      if (epoch !== core.sessionEpoch) return { state: "unknown", reason: "session reset" };
       core.state.lastError = { at: t, where: "lane", message: errText(error) };
       return { state: "unknown", reason: "lane unavailable" };
     }
+    if (epoch !== core.sessionEpoch) return { state: "unknown", reason: "session reset" };
     core.lane = lane;
     if (!SUBSCRIPTION.has(lane.provider) || lane.accounts.length === 0) {
       return { state: "ok", reason: `lane ${lane.provider} without subscription accounts` };

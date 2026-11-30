@@ -128,7 +128,7 @@ export default function omoKeepwarm(pi, deps = {}) {
     calibrateTimer?.unref?.();
   }
 
-  function startSession(fn, ev, ctx) {
+  async function startSession(fn, ev, ctx) {
     inert = false;
     // print / json: the controller goes inert for good; nothing is claimed, written or scheduled.
     if (ctx?.mode === "print" || ctx?.mode === "json") return fn(ev, ctx);
@@ -142,7 +142,8 @@ export default function omoKeepwarm(pi, deps = {}) {
     if (claimedId !== null && claimedId !== id) releaseToken();
     table.set(id, token);
     claimedId = id;
-    fn(ev, ctx);
+    await fn(ev, ctx);
+    if (table.get(id) !== token) return;
     writeLoadedMarker();
     scheduleCalibrate();
     return undefined;

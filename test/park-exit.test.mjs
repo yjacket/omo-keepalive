@@ -500,6 +500,7 @@ test("QA failure: the wake count stays 1 -> no record and no shutdown within the
 
 test("unknown wake count (children spawned earlier, no wake report) -> no shutdown; a 0 report then exits", async () => {
   const p = proc({ branch: SPAWNED_BEFORE });
+  p.h.ctx.sessionManager.getBranch = async () => SPAWNED_BEFORE;
   try {
     await p.start();
     assert.equal(p.records().length, 0);
@@ -714,6 +715,7 @@ test("relaunch with a cap-suppressed goal sends one kick message", async () => {
     const flood = Array.from({ length: 8 }, () => ({ type: "custom_message", customType: "goal-continuation" }));
     const second = proc({ homeDir: first.h.tmpHome, now: RESET + 120000, util: 10, pid: 1002,
       goal: first.h.goalStore.goal, branch: [...PRIOR_TURN, ...flood] });
+    second.h.ctx.sessionManager.getBranch = async () => [...PRIOR_TURN, ...flood];
     await second.start();
     assert.deepEqual(second.h.sentUserMessages.map((m) => m.text), ["[keepalive] 사용량 한도가 리셋됐다. 중단 전 작업을 이어가라."]);
     const third = proc({ homeDir: first.h.tmpHome, now: RESET + 120000, util: 10, pid: 1003, alive: new Set(),

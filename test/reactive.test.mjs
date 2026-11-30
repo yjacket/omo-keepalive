@@ -461,8 +461,9 @@ const episode = (userText, errorMessage = FABLE_LIMIT) => [userEntry(userText), 
   { type: "custom_message", id: `e${++entryId}`, customType: "goal-continuation" }, failedEntry(errorMessage)]).flat()];
 
 const CAPPED = { id: "g1", status: "blocked", blockedReason: "continuation cap reached" };
-async function settled({ branch, goal = CAPPED, auth } = {}) {
+async function settled({ branch, goal = CAPPED, auth, asyncHistory = false } = {}) {
   const { h, core } = setup({ branch, readUsage: async () => LOW });
+  if (asyncHistory) h.ctx.sessionManager.getBranch = async () => branch;
   if (auth) h.writeHomeJson(".omo/agent/auth.json", auth);
   h.setGoal(goal);
   await h.fire("session_start", { type: "session_start" });
@@ -472,7 +473,7 @@ async function settled({ branch, goal = CAPPED, auth } = {}) {
 
 test("a goal stopped at the cap by limit errors gets exactly one user-message rescue per episode", async () => {
   const branch = episode("start");
-  const { h } = await settled({ branch });
+  const { h } = await settled({ branch, asyncHistory: true });
   try {
     assert.deepEqual(h.sentUserMessages.map((m) => m.text), [RESCUE]);
     await h.fire("agent_settled", { type: "agent_settled" });

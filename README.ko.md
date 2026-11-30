@@ -65,6 +65,8 @@ omo-limitless는 omo-keepalive로 이름이 바뀌었고, omo-keepwarm은 여기
 
 Claude 구독과 Codex 구독 세션을 자리를 비운 동안 데워, 돌아온 첫 턴이 캐시를 읽게 한다.
 
+omo-ai 5.1.88(senpi 2026.11.29-4) 번들은 Claude fork에 필요한 옵션 생성·지문 비교 함수를 노출하지 않는다. 이 버전에서는 `/keepalive`에 `엔진 포크 미지원`을 표시하고 Claude ping을 보내지 않는다. Codex 캐시 데우기와 goal 일시정지·재개는 그대로 작동한다.
+
 - **기록 없는 ping.** Claude는 세션의 Claude Code 세션을 저장하지 않는 fork로 이어 보내고, Codex는 마지막 요청을 `store:false`로 같은 캐시 키에 다시 보낸다. 대화, transcript, 다른 확장에는 보이지 않는다.
 - **간격.** 마지막 요청(사람, goal, 다른 확장 턴 모두)부터 Claude 55분, Codex 15분. Codex 구독 캐시는 보장 없이 25~30분에 사라진다.
 - **언제까지.** 평소에는 복귀 습관으로 정한 시간까지, 한도 대기 중에는 리셋 시각까지. miss 하나는 일시적일 수 있어 다음 ping은 그대로 나간다. 연달아 두 번 miss가 나면 그 구간의 데우기를 멈춘다.
