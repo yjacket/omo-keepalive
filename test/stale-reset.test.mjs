@@ -9,7 +9,7 @@ const T0 = Date.UTC(2026, 9, 7, 3, 0, 0);
 const RESET = T0 + 2 * 3600000;
 const CLAUDE = { provider: "anthropic-subscription", api: "claude-sdk-oauth", id: "claude-fake" };
 const PRIOR_TURN = [{ type: "message", message: { role: "assistant", api: "claude-sdk-oauth", content: [] } }];
-const TIMERS = ["warm", "resume", "reactive-check"];
+const TIMERS = ["resume", "reactive-check"];
 
 const deferred = () => {
   let resolve;

@@ -1,18 +1,8 @@
-import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import { configPath, loadConfig, updateKeepaliveConfig } from "../config.mjs";
-import { createConfigSource, updateConfig } from "../keepwarm/config.mjs";
-import { laneDescriptors } from "../keepwarm/cli/expiry.mjs";
-import { readJsonSafe } from "../keepwarm/fsx.mjs";
-import { layout } from "../keepwarm/paths.mjs";
-import { cacheRows } from "./cache-rows.mjs";
 import { limitRows } from "./limit-rows.mjs";
-import { warmRows, effectiveHabit } from "./warm-rows.mjs";
 import { displayWidth, padCells } from "./text.mjs";
 
-const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-const HABIT_IDS = new Set(["habit", "habit.p", "habit.m", "habit.t90"]);
 const USAGE_KINDS = ["five_hour", "seven_day"];
 
 function usageFor(snapshots = []) {
@@ -29,70 +19,33 @@ function usageFor(snapshots = []) {
   return usage;
 }
 
-export function loadSnapshot({ env = process.env, homeDir = homedir(), keepwarmHome, snapshots = [], now = Date.now } = {}) {
+export function loadSnapshot({ env = process.env, homeDir = homedir(), snapshots = [] } = {}) {
   const keepalivePath = configPath({ env, homeDir });
   const loaded = loadConfig({ env, homeDir });
   const keepaliveReadable = !loaded.warnings.some((warning) =>
     warning.startsWith("config: unable to parse or read") || warning === "config: expected an object");
-  const warmHome = keepwarmHome ?? env.OMO_KEEPWARM_HOME ?? join(homeDir, ".omo-keepwarm");
-  const keepwarmPath = layout(warmHome).config;
-  const keepwarmExists = existsSync(keepwarmPath);
-  const rawWarm = keepwarmExists ? readJsonSafe(keepwarmPath) : undefined;
-  const keepwarmReadable = !keepwarmExists || isObject(rawWarm);
-  const source = createConfigSource({ home: warmHome, now });
-  const keepwarm = source.get();
   return {
     keepalive: loaded.config,
     keepalivePath,
     keepaliveReadable,
-    keepwarm,
-    keepwarmPath,
-    keepwarmExists,
-    keepwarmReadable,
-    habit: source.habit(),
-    autoHabit: source.autoHabit(),
-    lanes: laneDescriptors(keepwarm.lanes).filter(({ lane }) => lane.policy === "decide"),
     usage: usageFor(snapshots),
   };
 }
 
 export function settingRows(snap) {
-  return [...limitRows(), ...cacheRows(), ...warmRows(snap)];
+  return limitRows();
 }
 
 export function stagedFrom(rows, snap) {
   return new Map(rows.map((row) => [row.id, row.read(snap)]));
 }
 
-export function applyHabit(draft, staged, changedIds) {
-  const changed = new Set(changedIds);
-  if (changed.has("habit") && staged.get("habit") === "auto") {
-    draft.habit = "auto";
-    return;
-  }
-  if (![...HABIT_IDS].some((id) => changed.has(id))) return;
-  const habit = isObject(draft.habit) ? { ...draft.habit } : {
-    p: staged.get("habit.p"),
-    medianMinutes: staged.get("habit.m"),
-    t90Minutes: staged.get("habit.t90"),
-  };
-  if (changed.has("habit.p")) habit.p = staged.get("habit.p");
-  if (changed.has("habit.m")) habit.medianMinutes = staged.get("habit.m");
-  if (changed.has("habit.t90")) habit.t90Minutes = staged.get("habit.t90");
-  if (!(habit.p > 0 && habit.p <= 1 && habit.medianMinutes > 0 && habit.medianMinutes < habit.t90Minutes)) {
-    throw new Error("복귀 습관 값이 맞지 않습니다: 절반이 돌아오는 시간은 90%가 돌아오는 시간보다 짧아야 합니다");
-  }
-  draft.habit = habit;
-}
-
 export function saveChanges(options, snap, changes, staged) {
   const env = options.env ?? process.env;
   const homeDir = options.homeDir ?? homedir();
-  const keepwarmHome = options.keepwarmHome ?? env.OMO_KEEPWARM_HOME ?? join(homeDir, ".omo-keepwarm");
   const rows = settingRows(snap);
   const byId = new Map(rows.map((row) => [row.id, row]));
   const keepalive = changes.filter(({ id }) => byId.get(id)?.file === "keepalive");
-  const keepwarm = changes.filter(({ id }) => byId.get(id)?.file === "keepwarm");
   const files = [];
 
   if (keepalive.length) {
@@ -104,19 +57,6 @@ export function saveChanges(options, snap, changes, staged) {
       files.push("keepalive");
     } catch (error) {
       return { error: `keepalive 설정을 저장하지 못했습니다: ${error?.message ?? error}`, files };
-    }
-  }
-  if (keepwarm.length) {
-    if (!snap.keepwarmReadable) return { error: `캐시 설정 파일을 읽지 못해 저장하지 않았습니다: ${snap.keepwarmPath}`, files };
-    try {
-      const changedIds = keepwarm.map(({ id }) => id);
-      updateConfig(keepwarmHome, (draft) => {
-        for (const { id, value } of keepwarm) if (!HABIT_IDS.has(id)) byId.get(id).apply(draft, value, staged);
-        applyHabit(draft, staged, changedIds);
-      });
-      files.push("keepwarm");
-    } catch (error) {
-      return { error: `캐시 설정을 저장하지 못했습니다: ${error?.message ?? error}`, files };
     }
   }
   return { files };

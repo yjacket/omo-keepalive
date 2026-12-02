@@ -181,34 +181,6 @@ test("a user message steered into a blocked goal wait run (parked before it star
   } finally { h.cleanup(); }
 });
 
-test("a user message steered into a warm turn keeps non-task tools; the warm turn blocks everything before it", async () => {
-  const { h, core } = await parked();
-  try {
-    const call = async (toolName) => (await h.fire("tool_call", { type: "tool_call", toolName, toolCallId: toolName, input: {} }))
-      .some((result) => result?.block === true);
-    core.markExtensionTurn("warm");
-    assert.equal(await call("read"), true);
-    await h.fire("message_start", { type: "message_start", message: { role: "user", content: [{ type: "text", text: "steer" }] } });
-    assert.equal(await call("read"), false);
-    assert.equal(await call("bash"), false);
-    assert.equal(await call("task"), true);
-  } finally { h.cleanup(); }
-});
-
-test("P5: a warm turn ends ok, then senpi's todo-owed backstop starts a run: zero tools run while parked", async () => {
-  const { h, core } = await parked();
-  try {
-    core.markExtensionTurn("warm");
-    await h.fire("agent_start", { type: "agent_start" });
-    await h.fire("message_start", { type: "message_start", message: { role: "custom", customType: "keepalive-warm", content: "warm", display: false } });
-    await h.fire("agent_end", { type: "agent_end", messages: [{ role: "assistant", stopReason: "stop", content: [] }] });
-    await h.fire("agent_settled", { type: "agent_settled" });
-    const run = await h.runAutoRun({ kind: "todo-owed", tools: TOOLS });
-    assert.deepEqual(run.executed, []);
-    assert.equal(run.blocked.length, TOOLS.length);
-  } finally { h.cleanup(); }
-});
-
 test("a user message steered into a todo-owed run while parked keeps non-task tools", async () => {
   const { h, core } = await parked();
   try {

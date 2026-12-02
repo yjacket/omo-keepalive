@@ -166,14 +166,13 @@ export function install(core) {
     const resetAt = parsedReset(event);
     const waitLimit = core.config.waitLimitMs?.[provider] ?? 0;
     const decision = resetAt === null
-      ? { state: "park-wait", window: "unknown", resetAt: null, reason: "reactive usage limit", util: null, warm: { on: false } }
+      ? { state: "park-wait", window: "unknown", resetAt: null, reason: "reactive usage limit", util: null }
       : {
           state: resetAt - now() <= waitLimit ? "park-wait" : "park-exit",
           window: "unknown",
           resetAt,
           reason: "reactive usage limit",
           util: null,
-          warm: { on: false },
         };
     await core.park(decision, { source: "reactive" });
     active = true;

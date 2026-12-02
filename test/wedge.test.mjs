@@ -12,13 +12,12 @@ const RESET = T0 + 2 * 3600000;
 const CLAUDE = { provider: "anthropic-subscription", api: "claude-sdk-oauth", id: "claude-fake" };
 const PRIOR_TURN = [{ type: "message", message: { role: "assistant", api: "claude-sdk-oauth", content: [] } }];
 const GOAL = { id: "g1", status: "active", objective: "work" };
-const WARM_MS = 600000;
 const goalEmits = (h) => h.eventsEmitted.filter((e) => e.name === "goal_store_changed").length;
 const start = { type: "session_start", reason: "startup" };
 
 function setup({ goal = GOAL, branch = PRIOR_TURN } = {}) {
   let util = 95;
-  const h = createHarness({ model: CLAUDE, branch, goal, now: T0, env: { OMO_KEEPALIVE_WARM_INTERVAL_MS: String(WARM_MS) } });
+  const h = createHarness({ model: CLAUDE, branch, goal, now: T0 });
   h.writeHomeJson(".omo/agent/auth.json", { "anthropic-subscription": { access: "not-a-real-token" } });
   const readUsage = async () => ({
     provider: "anthropic-subscription", account: "default",
@@ -30,9 +29,8 @@ function setup({ goal = GOAL, branch = PRIOR_TURN } = {}) {
 }
 
 // An automatic run while parked (a monitor or notification turn), started the way senpi starts an extension run
-// and left busy (idle=false). Warming itself never starts a run: keepwarm pings outside the conversation.
+// and left busy (idle=false).
 async function beginAutomatedTurn(h) {
-  await h.clock.tick(WARM_MS);
   assert.deepEqual(h.queuedTurns.splice(0), [], "keepalive queues no turn of its own while waiting");
   await h.fire("before_agent_start", { type: "before_agent_start", trigger: "extension", prompt: "monitor event", systemPrompt: "", systemPromptOptions: {} });
   h.setIdle(false);
@@ -212,9 +210,8 @@ test("notices never steer and waiting sends no conversation message", async () =
   const { h } = setup();
   try {
     await h.fire("session_start", start);
-    await h.clock.tick(WARM_MS * 3);
+    await h.clock.tick(30 * 60_000);
     assert.match(h.notice(), /goal을 멈췄고/);
-    assert.deepEqual(h.sentMessages, [], "warming sends nothing into the conversation");
     assert.deepEqual(h.queuedTurns, []);
   } finally { h.cleanup(); }
 });

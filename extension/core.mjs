@@ -1,7 +1,7 @@
 // keepalive core (plan todo 5): park gate + the shared API every Wave-2 feature module plugs into.
 //
 // keepalive.mjs creates the core, wires senpi events to the core's `handle*` methods, then calls
-// `install(core)` of each feature module in a fixed order (events, command, resume, warm, park-exit,
+// `install(core)` of each feature module in a fixed order (events, command, resume, park-exit,
 // reactive). Core handlers are registered BEFORE feature handlers, so on every event the core runs first.
 //
 // ── CORE API ──────────────────────────────────────────────────────────────────────────────────────
@@ -11,16 +11,14 @@
 // core.lastCtx                               ctx of the most recent senpi event (use it inside timers)
 // core.state                                 persisted session state (mutate, then call core.persist()):
 //     parkState "ok"|"park-wait"|"park-exit" (features may write other values, e.g. todo 8 "exited")
-//     armed, source ("poll"|"manual"|"reactive"|...), window, util, resetAt, reason, warm {on,intervalMs,...}
+//     armed, source ("poll"|"manual"|"reactive"|...), window, util, resetAt, reason
 //     decision (last policy result incl. state "unknown" when usage was unavailable), snapshots, lastPollAt
 //     episode (counter), parkedAt, episodeNotified, latecomer, hadPriorTurns
 //     pausedByKeepalive (goal id paused by keepalive, or null), blocked (count), mode ("on"|"off")
 //     lastError {at, where, message}, lastRelease {at, reason}
 //     goalResume {at, reason}: keepalive restarted the goal (releaseOwnedGoal, limit rescue) and nobody typed since
 //     refusalStop {key, at, resumedAt, reason}: that restarted goal then stopped on a policy refusal (reactive.mjs)
-//     Features keep their own data under a key named after the feature (state.warm is the policy's warm).
-// core.keepwarm                            {controller, isInert}, set by warm.mjs (keepwarm runtime handle, unset until install)
-// core.backstop                           {status() -> {holding, tripped}}, set by backstop.mjs (unset until install): holds senpi's goal backstop while goal-wait warming is live
+//     Features keep their own data under a key named after the feature.
 // core.startState                            frozen copy of the state file as loaded at session_start, or null
 //                                            (todo 8 reads parkState:"exited" here; the core never writes it)
 // core.persist()                             write state to <home>/.omo/keepalive/state/<sid>.json (temp+rename);
@@ -31,11 +29,11 @@
 //                                            releaseOwnedGoal(); unknown (reader threw / source none) -> nothing.
 //                                            A boundary poll never releases a manual/reactive park. Returns the decision.
 //                                            A park decision whose resetAt is null or <= now is normalized to
-//                                            park-wait with resetAt null and warm off (never park-exit).
+//                                            park-wait with resetAt null (never park-exit).
 // core.resetDue()                            THE reset path: todo 7's resume timer calls it (todo 17 may call it for a
 //                                            reactive park with a known reset). Forced re-poll, then for ANY park
 //                                            source (poll, manual, reactive):
-//                                              still over -> re-park (source "poll") with the new resetAt and warm
+//                                              still over -> re-park (source "poll") with the new resetAt
 //                                              ok         -> release() + releaseOwnedGoal({text: texts.resetResume})
 //                                              unknown (usage source none, reader threw, no lane) -> same as ok
 //                                            It sends NO message of its own: work restarts only through
@@ -48,13 +46,13 @@
 //                                            returned as {source:"none", windows:[], error}.
 // core.park(decision, {source})              enter/refresh park: armed, status line, one notice per episode,
 //                                            pauses an active goal, latecomer marking on a new episode.
-//                                            decision: {state:"park-wait"|"park-exit", window, resetAt, reason, warm, util?}
+//                                            decision: {state:"park-wait"|"park-exit", window, resetAt, reason, util?}
 //                                            resetAt null/NaN/<= now is normalized HERE for every caller to
-//                                            park-wait, resetAt null, warm off (never park-exit, never self-launch);
+//                                            park-wait, resetAt null (never park-exit, never self-launch);
 //                                            status "⏸ 한도 대기 · 재개 시각 미정", no clock time in any text.
 // core.release({reason})                     leave park: parkState ok, status cleared. Does NOT touch the goal;
 //                                            call releaseOwnedGoal() after it to un-pause and restart work.
-// core.isParked(), core.isLatecomer()        flags; core.canWarm() / core.canParkExit() are the gates todo 6 /
+// core.isParked(), core.isLatecomer()        flags; core.canParkExit() is the gate todo
 //                                            todo 8 must check (both false for a latecomer)
 // core.enabled()                             config.enabled && state.mode !== "off" (todo 9 sets state.mode)
 // core.ownedGoalId()                         state.pausedByKeepalive
@@ -74,9 +72,7 @@
 //                                            handler becomes a no-op, persist() returns false); the hook itself calls
 //                                            ctx.shutdown(). core.isVetoed() reports it. A throwing hook is not a veto.
 // core.onTransition(fn(prev, next))          after every parkState/resetAt/source change; prev/next = {parkState,
-//                                            resetAt, window, source, reason, warm} where warm is the policy's
-//                                            {on, intervalMs, requireTtlSeconds} for that park (null when ok).
-//                                            park() without decision.warm keeps the last policy decision's warm.
+//                                            resetAt, window, source, reason}.
 // core.onSessionReset(fn())                  per-session teardown: runs on session_shutdown and when the session id
 //                                            changes inside one process (/new, /resume), while core.state is still
 //                                            the OLD session's. Features reset their closures there; the core then
@@ -89,7 +85,7 @@
 //                                            stale() turns true once the session was reset (core.sessionEpoch moved)
 //                                            after the callback started: a callback that awaits must check it and
 //                                            drop its effects instead of acting on the next session's state.
-// core.markExtensionTurn(kind)               mark the current agent run as a goal-race or warm turn (call from
+// core.markExtensionTurn(kind)               mark the current agent run as a goal-race turn (call from
 //                                            before_agent_start). core.blockAllToolsInTurn() -> boolean, core.turn -> {kind}
 // run marking (goalRun)                      every run the user did not start (goalRun means "not user-started"):
 //                                            before_agent_start with any trigger other than "prompt" — a typed prompt
@@ -119,7 +115,7 @@ import { bundledGoalStore } from "./bundled-goal-store.mjs";
 import { decide, overWindows } from "./policy.mjs";
 import { readAuthJson, resolveLane } from "./lane.mjs";
 import { readUsage as defaultReadUsage } from "./usage.mjs";
-import { loadState, readSharedSnapshot, saveState, statePath, writeSharedSnapshot } from "./state.mjs";
+import { loadState, readSharedSnapshot, saveState, publishParkState, statePath, writeSharedSnapshot } from "./state.mjs";
 import { configPath, configStamp, loadConfig } from "./config.mjs";
 
 export const STATUS_KEY = "omo-keepalive";
@@ -168,7 +164,7 @@ const parkNoticeText = (state, now, goalOwned = true) => {
 
 const freshState = () => ({
   v: 1, parkState: "ok", armed: false, source: null, window: null, util: null, resetAt: null, reason: null,
-  warm: null, decision: null, snapshots: [], lastPollAt: null, episode: 0, parkedAt: null, episodeNotified: false,
+  decision: null, snapshots: [], lastPollAt: null, episode: 0, parkedAt: null, episodeNotified: false,
   latecomer: false, hadPriorTurns: false, pausedByKeepalive: null, blocked: 0, mode: "on", lastError: null,
   lastRelease: null, resumeHold: null, usageHistory: [], goalResume: null, refusalStop: null,
 });
@@ -312,6 +308,13 @@ export function createCore(pi, { config, deps = {} } = {}) {
     persist() {
       if (core.sessionId === null || vetoed) return false;
       const ok = saveState({ homeDir, sessionId: core.sessionId, state: core.state, fs });
+      const parked = core.enabled() && core.isParked();
+      const allowBackground = parked && core.state.parkState === "park-wait" && !core.isLatecomer()
+        && core.lane?.provider != null && !config.parkOptOut?.[core.lane.provider]
+        && !core.state.parkExit?.held && core.state.source !== "reactive" && Number.isFinite(core.state.util) && core.state.util < 99
+        && !core.state.snapshots.some(account => account.windows?.some(w => w.utilization >= 99))
+        && core.state.resetAt > now();
+      if (!publishParkState(homeDir, core.sessionId, parked, core.state.resetAt, allowBackground, fs)) core.writeFailed("park-state");
       if (!ok) core.writeFailed(statePath(homeDir, core.sessionId));
       return ok;
     },
@@ -350,8 +353,6 @@ export function createCore(pi, { config, deps = {} } = {}) {
     enabled: () => config.enabled !== false && core.state.mode !== "off",
     isParked: () => PARKED.has(core.state.parkState) && core.state.armed === true,
     isLatecomer: () => core.state.latecomer === true,
-    canWarm: () => core.isParked() && core.state.parkState === "park-wait" && !core.isLatecomer()
-      && core.state.warm?.on === true && core.state.source !== "reactive",
     canParkExit: () => core.isParked() && core.state.parkState === "park-exit" && !core.isLatecomer(),
     ownedGoalId: () => core.state.pausedByKeepalive ?? null,
     blockReason() {
@@ -371,7 +372,7 @@ export function createCore(pi, { config, deps = {} } = {}) {
       if (stamp === loadedConfigStamp) return { changed: false, warnings: [] };
       loadedConfigStamp = stamp;
       const loaded = loadConfig({ env, homeDir, fs });
-      for (const key of ["thresholds", "waitLimitMs", "warm", "pollMinIntervalMs", "resumeGraceMs"]) config[key] = loaded.config[key];
+      for (const key of ["thresholds", "waitLimitMs", "parkOptOut", "pollMinIntervalMs", "resumeGraceMs"]) config[key] = loaded.config[key];
       for (const fn of configReloadFns) {
         try { fn(loaded.warnings); } catch (error) { core.recordError("config-reload", error); }
       }
@@ -518,7 +519,7 @@ export function createCore(pi, { config, deps = {} } = {}) {
       // never park-exits and never warms. It becomes park-wait with resetAt null; resume.mjs (non-reactive
       // source) or reactive.mjs (reactive source) arms the re-check.
       const decision = knownTime(input.resetAt) && input.resetAt > now() ? input
-        : { ...input, state: "park-wait", resetAt: null, warm: { ...(input.warm ?? {}), on: false } };
+        : { ...input, state: "park-wait", resetAt: null };
       const prev = parkView();
       const wasParked = core.isParked();
       const s = core.state;
@@ -529,7 +530,6 @@ export function createCore(pi, { config, deps = {} } = {}) {
       s.resetAt = decision.resetAt ?? null;
       s.reason = decision.reason ?? null;
       s.util = decision.util ?? utilFrom(decision.reason);
-      s.warm = decision.warm ?? core.state.decision?.warm ?? null;
       if (!wasParked) {
         s.episode = (s.episode ?? 0) + 1;
         s.parkedAt = now();
@@ -564,7 +564,6 @@ export function createCore(pi, { config, deps = {} } = {}) {
       s.util = null;
       s.resetAt = null;
       s.reason = null;
-      s.warm = null;
       s.episodeNotified = false;
       s.lastRelease = { at: now(), reason };
       core.setStatus(undefined);
@@ -704,7 +703,7 @@ export function createCore(pi, { config, deps = {} } = {}) {
         // before_agent_start) ends the goal-run and wait-turn treatment; only task/task_create stay blocked for it.
         goalRun = false;
         userRun = true;
-        if (core.turn?.kind === "goal-race" || core.turn?.kind === "warm") core.turn = null;
+        if (core.turn?.kind === "goal-race") core.turn = null;
       }
       if (event?.message?.role !== "custom" || userRun) return;
       goalRun = true; // a park landing later in this run blocks its remaining tool calls (handleToolCall)
@@ -747,9 +746,7 @@ export function createCore(pi, { config, deps = {} } = {}) {
 
   function parkView() {
     const { parkState, resetAt, window, source, reason } = core.state;
-    const w = core.state.warm;
-    const warm = w ? { on: w.on === true, intervalMs: w.intervalMs ?? null, requireTtlSeconds: w.requireTtlSeconds ?? null } : null;
-    return { parkState, resetAt, window, source, reason, warm };
+    return { parkState, resetAt, window, source, reason };
   }
 
   async function emitTransition(prev) {
@@ -843,7 +840,7 @@ export function createCore(pi, { config, deps = {} } = {}) {
       if (!(Number.isFinite(core.state.resetAt) && core.state.resetAt > now())) {
         // A park whose reset already passed is not re-applied; only a fresh decision can park again.
         Object.assign(core.state, { parkState: "ok", armed: false, latecomer: false, source: null, window: null,
-          util: null, resetAt: null, reason: null, warm: null, episodeNotified: false });
+          util: null, resetAt: null, reason: null, episodeNotified: false });
         staleOwnedGoal = core.state.pausedByKeepalive !== null;
       }
     }
@@ -957,7 +954,7 @@ export function createCore(pi, { config, deps = {} } = {}) {
       && !(Number.isFinite(decision.resetAt) && decision.resetAt > t)) {
       // Over threshold but the reset is unknown or already past (stale reader): never park-exit on that, and
       // never warm. Park without a deadline; resume.mjs arms a re-check that forces a fresh poll.
-      return { ...decision, state: "park-wait", resetAt: null, warm: { ...(decision.warm ?? {}), on: false },
+      return { ...decision, state: "park-wait", resetAt: null,
         util: utilFrom(decision.reason) };
     }
     return { ...decision, util: utilFrom(decision.reason) };

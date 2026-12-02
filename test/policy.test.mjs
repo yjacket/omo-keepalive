@@ -9,10 +9,6 @@ const defaultConfig = {
     "anthropic-subscription": 14400000, // 4h
     "chatgpt-subscription": 7200000     // 2h
   },
-  warm: {
-    "anthropic-subscription": { on: true, intervalMs: 3300000 },
-    "chatgpt-subscription": { on: true, intervalMs: 1620000, requireTtlSeconds: 1800 }
-  }
 };
 
 const now = 1000000;
@@ -237,8 +233,8 @@ test("policy.mjs table tests", async (t) => {
     assert.equal(result.resetAt, resetAtA); // Earliest
   });
 
-  // Row 12: 99% utilization -> park but warm.on = false
-  await t.test("row 12: 99% utilization -> warm.on = false", () => {
+  // Row 12: 99% utilization still parks
+  await t.test("row 12: 99% utilization still parks", () => {
     const resetAt = now + 7200000;
     const result = decide({
       snapshots: [{
@@ -252,11 +248,10 @@ test("policy.mjs table tests", async (t) => {
       now
     });
     assert.equal(result.state, "park-wait");
-    assert.equal(result.warm.on, false);
   });
 
-  // Row 13: 100% with overage enabled -> warm.on = false
-  await t.test("row 13: 100% with overage enabled -> warm.on = false", () => {
+  // Row 13: 100% with overage enabled still parks
+  await t.test("row 13: 100% with overage enabled still parks", () => {
     const resetAt = now + 7200000;
     const result = decide({
       snapshots: [{
@@ -270,7 +265,6 @@ test("policy.mjs table tests", async (t) => {
       now
     });
     assert.equal(result.state, "park-wait");
-    assert.equal(result.warm.on, false);
   });
 
   // Row 14: Unknown provider -> ok
@@ -332,7 +326,7 @@ test("policy.mjs table tests", async (t) => {
 });
 
 test("adversarial inputs", async (t) => {
-  await t.test("multi-account unknown reset does not disable known-window warm checks", () => {
+  await t.test("multi-account unknown reset uses the known reset", () => {
     const result = decide({
       snapshots: [
         {
@@ -354,7 +348,6 @@ test("adversarial inputs", async (t) => {
       now
     });
     assert.equal(result.state, "park-wait");
-    assert.equal(result.warm.on, true);
   });
 
   // NaN utilization
@@ -437,7 +430,6 @@ test("adversarial inputs", async (t) => {
     assert.deepEqual(result, {
       state: "park-wait",
       resetAt: null,
-      warm: { on: false },
       reason: "over threshold; reset unknown"
     });
   });
@@ -505,13 +497,7 @@ test("seeded fuzz snapshots never throw", () => {
         overageEnabled: random() < 0.5,
         source: "endpoint"
       }));
-      const config = {
-        ...defaultConfig,
-        warm: {
-          ...defaultConfig.warm,
-          "anthropic-subscription": { ...defaultConfig.warm["anthropic-subscription"], on: random() < 0.5 }
-        }
-      };
+      const config = defaultConfig;
       assert.doesNotThrow(() => decide({ snapshots, config, now }));
     }
   }
@@ -560,19 +546,4 @@ test("edge cases", async (t) => {
     assert.match(result.reason, /^(5h|7d) \d+%$/);
   });
 
-  // warm.on passed through (when and how often to ping is keepwarm's lane table)
-  await t.test("warm config passed through", () => {
-    const result = decide({
-      snapshots: [{
-        provider: "anthropic-subscription",
-        account: "default",
-        windows: [{ kind: "five_hour", utilization: 90, resetAt: now + 7200000 }],
-        overageEnabled: false,
-        source: "endpoint"
-      }],
-      config: defaultConfig,
-      now
-    });
-    assert.deepEqual(result.warm, { on: true });
-  });
 });

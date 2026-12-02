@@ -6,7 +6,7 @@ import test from "node:test";
 import { startKeepalive } from "../extension/keepalive.mjs";
 import { createHarness } from "./harness.mjs";
 
-async function setup(t, utilization = 95, warm = true) {
+async function setup(t, utilization = 95) {
   const homeDir = mkdtempSync(join(tmpdir(), "keepalive-config-reload-"));
   const h = createHarness({
     sessionId: "config-reload", homeDir, now: 1_700_000_000_000,
@@ -25,7 +25,7 @@ async function setup(t, utilization = 95, warm = true) {
       { kind: "five_hour", utilization, resetAt: 1_700_003_600_000 },
       { kind: "seven_day", utilization: 10, resetAt: 1_700_100_000_000 },
     ],
-  }), keepwarm: { piAi: {}, convertToLlm: (messages) => messages } }));
+  }) }));
   await h.fire("session_start", { type: "session_start" });
   t.after(async () => {
     await h.fire("session_shutdown", { type: "session_shutdown" });
@@ -93,22 +93,4 @@ test("session shutdown closes the config watcher", async (t) => {
   assert.equal(h.watchers.length, 1);
   await h.fire("session_shutdown", { type: "session_shutdown" });
   assert.equal(h.watchers[0].closed, true);
-});
-
-test("warm-only config reload reaches keepwarm despite unchanged park transition", async (t) => {
-  const h = await setup(t, 95);
-  assert.equal(h.core.isParked(), true);
-  const calls = [];
-  h.core.keepwarm.controller.setLimitHold = (value) => calls.push(value);
-  const previous = structuredClone(h.core.state);
-  h.writeHomeJson(".omo/keepalive/config.json", {
-    thresholds: { fiveHour: 90 },
-    warm: { "anthropic-subscription": { on: false } },
-  });
-  h.fireConfigWatch();
-  await h.clock.tick(0);
-  assert.equal(h.core.state.parkState, previous.parkState);
-  assert.equal(h.core.state.resetAt, previous.resetAt);
-  assert.equal(h.core.state.source, previous.source);
-  assert.equal(calls.at(-1).warm, false);
 });

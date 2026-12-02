@@ -130,17 +130,15 @@ test("goal activated during the park is paused in the same tick with pausedByKee
   } finally { h.cleanup(); }
 });
 
-test("latecomer gets no warm turn and no park-exit; a session with prior turns may warm", async () => {
+test("only new sessions are latecomers and cannot park-exit", async () => {
   const late = setup({ branch: [] });
   const prior = setup({ branch: PRIOR_TURN });
   const lateExit = setup({ branch: [], util: 95, readUsage: async () => snap(95, T0 + 10 * 3600000) });
   try {
     for (const s of [late, prior, lateExit]) await s.h.fire("session_start", { type: "session_start", reason: "startup" });
     assert.equal(late.core.isLatecomer(), true);
-    assert.equal(late.core.canWarm(), false);
     assert.equal(late.state().latecomer, true);
     assert.equal(prior.core.isLatecomer(), false);
-    assert.equal(prior.core.canWarm(), true);
     assert.equal(lateExit.core.state.parkState, "park-exit");
     assert.equal(lateExit.core.canParkExit(), false);
   } finally { for (const s of [late, prior, lateExit]) s.h.cleanup(); }
@@ -406,7 +404,7 @@ test("timers run on the injected clock and the control hook runs first", async (
   } finally { h.cleanup(); }
 });
 
-// ── ROUND 2: reset path, restart rule, owner check, warm in transitions, pre-start gate, core.readUsage ──
+// ── ROUND 2: reset path, restart rule, owner check, pre-start gate, core.readUsage ──
 // These drive the real core through startKeepalive with no feature modules (features = []), so the core
 // contract is tested on its own; the feature modules call these same entry points.
 const CORE_ONLY = [];
@@ -459,7 +457,7 @@ test("resetDue with the usage source none releases a manual park too (a park nev
   } finally { h.cleanup(); }
 });
 
-test("resetDue still over: re-parks with the new resetAt and the transition payload carries the policy warm", async () => {
+test("resetDue still over: re-parks with the new resetAt", async () => {
   const RESET2 = RESET + 3600000;
   let reset = RESET;
   const { h, core } = setup({ branch: PRIOR_TURN, goal: GOAL, util: 95, resetAt: () => reset, features: CORE_ONLY });
@@ -467,24 +465,16 @@ test("resetDue still over: re-parks with the new resetAt and the transition payl
   core.onTransition((prev, next) => { seen.push({ prev, next }); });
   try {
     await h.fire("session_start", { type: "session_start", reason: "startup" });
-    const policyWarm = core.getPolicy().warm;
-    assert.equal(policyWarm.on, true);
-    const expectedWarm = { on: true, intervalMs: policyWarm.intervalMs ?? null, requireTtlSeconds: policyWarm.requireTtlSeconds ?? null };
-    assert.deepEqual(seen.at(-1).next.warm, expectedWarm, "boundary park carries warm");
     reset = RESET2;
     h.clock.advance(RESET + 60000 - h.clock.now());
     await core.resetDue();
     assert.equal(core.isParked(), true);
     assert.equal(core.state.resetAt, RESET2);
     assert.equal(seen.at(-1).next.resetAt, RESET2);
-    assert.deepEqual(seen.at(-1).next.warm, expectedWarm, "timer re-park keeps warm");
     assert.equal(h.goalStore.goal.status, "paused");
     assert.equal(h.sentUserMessages.length + goalEmits(h).length, 0);
-    // a manual park outside any boundary (decision without warm) keeps the last policy warm
     await core.release({ reason: "test" });
     await core.park({ state: "park-wait", window: "five_hour", resetAt: RESET2 + 1000, reason: "manual", util: 95 }, { source: "manual" });
-    assert.deepEqual(seen.at(-1).next.warm, expectedWarm, "manual park keeps warm");
-    assert.equal(seen.at(-2).next.warm, null, "release payload has no warm");
   } finally { h.cleanup(); }
 });
 
@@ -625,12 +615,10 @@ test("core.park with a past resetAt (any caller) normalizes to park-wait/null, r
     assert.equal(core.isParked(), false);
     const seen = [];
     core.onTransition((_prev, next) => seen.push(next.parkState));
-    await core.park({ state: "park-exit", window: "five_hour", resetAt: T0 - 60000, reason: "5h 95%", warm: { on: true, intervalMs: 3300000 } }, { source: "manual" });
+    await core.park({ state: "park-exit", window: "five_hour", resetAt: T0 - 60000, reason: "5h 95%" }, { source: "manual" });
     assert.equal(core.state.parkState, "park-wait");
     assert.equal(core.state.resetAt, null);
-    assert.equal(core.state.warm.on, false);
     assert.equal(core.canParkExit(), false);
-    assert.equal(core.canWarm(), false);
     assert.deepEqual(seen, ["park-wait"]);
     assert.deepEqual(h.clock.pendingTimers(), [T0 + 60000]);
     await core.park({ state: "park-exit", window: "five_hour", resetAt: Number.NaN, reason: "5h 95%" });
@@ -664,7 +652,7 @@ test("config warnings: one warning notification at session_start, one line per k
   const { h } = setup({
     util: 10,
     beforeStart: (h) => h.writeHomeJson(".omo/keepalive/config.json", {
-      thresholds: { fiveHour: "x" }, warm: { "anthropic-subscription": { on: 3 } }, enabled: "no", pollMinIntervalMs: -1,
+      thresholds: { fiveHour: "x", sevenDay: "y" }, enabled: "no", pollMinIntervalMs: -1,
     }),
   });
   try {
@@ -674,7 +662,7 @@ test("config warnings: one warning notification at session_start, one line per k
     assert.equal(warnings[0].level, "warning");
     assert.deepEqual(warnings[0].text.split("\n"), [
       "keepalive 설정 오류: thresholds.fiveHour 값이 잘못돼 기본값(90)을 씁니다",
-      "keepalive 설정 오류: warm.anthropic-subscription.on 값이 잘못돼 기본값(true)을 씁니다",
+      "keepalive 설정 오류: thresholds.sevenDay 값이 잘못돼 기본값(95)을 씁니다",
       "keepalive 설정 오류: enabled 값이 잘못돼 기본값(true)을 씁니다",
       "외 1개",
     ]);
@@ -689,4 +677,28 @@ test("valid config: no config warning notification", async () => {
     await h.fire("session_start", { type: "session_start", reason: "startup" });
     assert.equal(h.notifications.filter((n) => n.text.startsWith("keepalive 설정 오류")).length, 0);
   } finally { h.cleanup(); }
+});
+
+test("a low-headroom second account vetoes optional background work even when the first resets earlier", async () => {
+  const { h, core } = setup({branch: PRIOR_TURN});
+  try {
+    await h.fire("session_start", {reason:"startup"});
+    const view = () => h.readHomeJson(".omo/keepalive/park-state/s1.json");
+    assert.equal(view().allowBackground, true);
+    core.state.snapshots.push({...snap(99, RESET + 1000), account:"second"});
+    core.persist();
+    assert.equal(view().allowBackground, false);
+    assert.equal(view().parked, true);
+  } finally { h.cleanup(); }
+});
+
+test("legacy park opt-out applies only to its provider and follows config reload", async t => {
+  for (const [provider, allowed] of [["anthropic-subscription", false], ["chatgpt-subscription", true]]) {
+    const write = (h, on) => h.writeHomeJson(".omo/keepalive/config.json", { warm: { [provider]: {on} } });
+    const { h, core } = setup({branch: PRIOR_TURN, beforeStart: h => write(h, false)});
+    t.after(() => h.cleanup()); await h.fire("session_start", {reason:"startup"});
+    const view = () => h.readHomeJson(".omo/keepalive/park-state/s1.json");
+    assert.equal(view().parked, true); assert.equal(view().allowBackground, allowed);
+    write(h, true); await core.applyConfigChange(); assert.equal(view().allowBackground, true);
+  }
 });

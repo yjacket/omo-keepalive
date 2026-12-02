@@ -1,4 +1,11 @@
-import { parseDuration as parseDurationValue } from "../keepwarm/cli/expiry.mjs";
+function parseDurationValue(s) {
+  if (typeof s !== "string") return NaN;
+  const t = s.trim().toLowerCase();
+  if (/^\d+(\.\d+)?$/.test(t)) return Number(t);
+  const m = /^(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?$/.exec(t);
+  if (!m || (m[1] === undefined && m[2] === undefined)) return NaN;
+  return Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0);
+}
 
 const numberText = (n) => String(n);
 
