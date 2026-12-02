@@ -391,8 +391,8 @@ test("N3: an off-boundary park-exit decision inside the grace exits at the grace
     assert.equal(p.h.shutdownCalls.length, 0);
     util = 95;
     // The park-exit decision lands off-boundary (no turn boundary): the transition arms the zero-delay park timer.
-    p.core.state.decision = { state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95, warm: { on: true } };
-    await p.core.park({ state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95, warm: { on: true } });
+    p.core.state.decision = { state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95 };
+    await p.core.park({ state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95 });
     await p.h.clock.tick(0); // drain the zero-delay park timer while the gate is still closed
     assert.equal(p.core.state.parkState, "park-wait");
     assert.equal(p.core.state.parkExit.holdReason, "start-gate");
@@ -406,8 +406,8 @@ test("N3: an off-boundary park-exit decision inside the grace exits at the grace
 
 test("F1: a count drop before the first hold with no run after it -> park-wait 'awaiting-settle', T7 armed; the next settle exits once", async () => {
   const park = async (p) => {
-    p.core.state.decision = { state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95, warm: { on: true } };
-    await p.core.park({ state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95, warm: { on: true } });
+    p.core.state.decision = { state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95 };
+    await p.core.park({ state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95 });
     await p.h.clock.tick(0);
   };
   let util = 10;
@@ -436,8 +436,8 @@ test("F1: a count drop with no run ever after it still resumes in place at reset
     await p.start();
     await p.wake(1, "senpi-codemode");
     await p.wake(0, "senpi-codemode");
-    p.core.state.decision = { state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95, warm: { on: true } };
-    await p.core.park({ state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95, warm: { on: true } });
+    p.core.state.decision = { state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95 };
+    await p.core.park({ state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95 });
     await p.h.clock.tick(0);
     assert.equal(p.core.state.parkState, "park-wait");
     await p.h.clock.tick(RESET - T0 + 60000);
@@ -514,7 +514,7 @@ test("a spawn call in this process makes the wake count unknown", async () => {
     await p.start();
     await p.h.runTurn({ tools: ["task"] });
     p.core.state.decision = null;
-    await p.core.park({ state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95, warm: { on: true } });
+    await p.core.park({ state: "park-exit", window: "five_hour", resetAt: RESET, reason: "five_hour 95%", util: 95 });
     await p.h.clock.tick(0);
     assert.equal(p.h.shutdownCalls.length, 0);
     assert.equal(p.core.state.parkExit.holdReason, "children-unknown");

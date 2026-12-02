@@ -13,7 +13,6 @@ const snapshot = (utilization, resetAt) => ({
   windows: [{ kind: "five_hour", utilization, resetAt }],
 });
 const LIMIT_ERROR = { type: "message_end", message: { role: "assistant", stopReason: "error", content: [{ type: "text", text: "weekly limit exceeded" }] } };
-const warms = (h) => h.sentMessages.filter((item) => item.msg?.customType === "keepalive-warm").length;
 
 // One senpi process whose current session id can change (/new, /resume). readUsage(sid) answers per session.
 function proc({ readUsage, goal = { id: "g1", status: "active", objective: "work" }, deps = {} } = {}) {
@@ -39,7 +38,6 @@ test("session switch: A's resume timer is cleared and B parks on its own reset",
     await p.start();
     assert.equal(p.core.state.parkState, "park-wait");
     await p.h.clock.tick(55 * 60_000);
-    assert.equal(warms(p.h), 0, "waiting sends no warm turn");
     const timersOfA = p.h.clock.pendingTimers();
     assert.ok(timersOfA.length > 0, "A has its resume timer");
     await p.switchTo("B");

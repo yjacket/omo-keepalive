@@ -13,17 +13,6 @@ const defaultConfig = {
     'anthropic-subscription': 4 * 60 * 60 * 1000,  // 4 hours
     'chatgpt-subscription': 2 * 60 * 60 * 1000     // 2 hours
   },
-  warm: {
-    'anthropic-subscription': {
-      on: true,
-      intervalMs: 3300000
-    },
-    'chatgpt-subscription': {
-      on: true,
-      intervalMs: 1620000,
-      requireTtlSeconds: 1800
-    }
-  }
 };
 
 test('lane-policy: empty session with ctx.model claude-sdk-oauth resolves and policy returns ok', () => {

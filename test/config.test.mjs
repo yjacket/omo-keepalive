@@ -32,7 +32,7 @@ test("invalid nested values fall back and name their key", () => {
   const result = loadConfig({
     env: { OMO_KEEPALIVE_CONFIG: "config.json" },
     homeDir: "unused",
-    fs: { readFileSync: () => JSON.stringify({ thresholds: { fiveHour: "abc" }, warm: { "chatgpt-subscription": null } }) },
+    fs: { readFileSync: () => JSON.stringify({ thresholds: { fiveHour: "abc" } }) },
   });
   assert.equal(result.config.thresholds.fiveHour, 90);
   assert.ok(result.warnings.some((warning) => warning.includes("thresholds.fiveHour")));

@@ -5,15 +5,6 @@ import { startKeepalive } from "../extension/keepalive.mjs";
 import { install } from "../extension/events.mjs";
 import { createHarness } from "./harness.mjs";
 
-const config = {
-  thresholds: { fiveHour: 90, sevenDay: 95 },
-  waitLimitMs: { "anthropic-subscription": 4 * 60 * 60 * 1000 },
-  warm: { "anthropic-subscription": { on: true, intervalMs: 3300000 } },
-  enabled: true,
-  pollMinIntervalMs: 60000,
-  resumeGraceMs: 60000,
-};
-
 function snapshot(utilization, resetAt) {
   return {
     provider: "anthropic-subscription",

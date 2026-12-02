@@ -9,10 +9,6 @@ const defaultConfig = {
     "anthropic-subscription": 14400000, // 4h
     "chatgpt-subscription": 7200000     // 2h
   },
-  warm: {
-    "anthropic-subscription": { on: true, intervalMs: 3300000 },
-    "chatgpt-subscription": { on: true, intervalMs: 1620000, requireTtlSeconds: 1800 }
-  }
 };
 
 const now = 1000000;
@@ -237,7 +233,7 @@ test("policy.mjs table tests", async (t) => {
     assert.equal(result.resetAt, resetAtA); // Earliest
   });
 
-  // Row 12: 99% utilization -> park but warm.on = false
+  // Row 12: 99% utilization still parks
   await t.test("row 12: 99% utilization still parks", () => {
     const resetAt = now + 7200000;
     const result = decide({
@@ -501,13 +497,7 @@ test("seeded fuzz snapshots never throw", () => {
         overageEnabled: random() < 0.5,
         source: "endpoint"
       }));
-      const config = {
-        ...defaultConfig,
-        warm: {
-          ...defaultConfig.warm,
-          "anthropic-subscription": { ...defaultConfig.warm["anthropic-subscription"], on: random() < 0.5 }
-        }
-      };
+      const config = defaultConfig;
       assert.doesNotThrow(() => decide({ snapshots, config, now }));
     }
   }

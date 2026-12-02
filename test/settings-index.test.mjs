@@ -13,12 +13,10 @@ const theme = { fg: (_color, text) => text, bold: (text) => text };
 
 function withHomes(run) {
   const homeDir = mkdtempSync(join(tmpdir(), "keepalive-settings-"));
-  const keepwarmHome = join(homeDir, "keepwarm");
   try {
     run({
       homeDir,
-      keepwarmHome,
-      env: { ...process.env, OMO_KEEPALIVE_CONFIG: undefined, OMO_KEEPWARM_HOME: keepwarmHome },
+      env: { ...process.env, OMO_KEEPALIVE_CONFIG: undefined },
     });
   } finally {
     rmSync(homeDir, { recursive: true, force: true });
