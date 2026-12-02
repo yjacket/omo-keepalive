@@ -678,3 +678,16 @@ test("valid config: no config warning notification", async () => {
     assert.equal(h.notifications.filter((n) => n.text.startsWith("keepalive 설정 오류")).length, 0);
   } finally { h.cleanup(); }
 });
+
+test("a low-headroom second account vetoes optional background work even when the first resets earlier", async () => {
+  const { h, core } = setup({branch: PRIOR_TURN});
+  try {
+    await h.fire("session_start", {reason:"startup"});
+    const view = () => h.readHomeJson(".omo/keepalive/park-state/s1.json");
+    assert.equal(view().allowBackground, true);
+    core.state.snapshots.push({...snap(99, RESET + 1000), account:"second"});
+    core.persist();
+    assert.equal(view().allowBackground, false);
+    assert.equal(view().parked, true);
+  } finally { h.cleanup(); }
+});

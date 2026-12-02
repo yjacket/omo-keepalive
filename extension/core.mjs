@@ -311,6 +311,7 @@ export function createCore(pi, { config, deps = {} } = {}) {
       const parked = core.enabled() && core.isParked();
       const allowBackground = parked && core.state.parkState === "park-wait" && !core.isLatecomer()
         && !core.state.parkExit?.held && core.state.source !== "reactive" && Number.isFinite(core.state.util) && core.state.util < 99
+        && !core.state.snapshots.some(account => account.windows?.some(w => w.utilization >= 99))
         && core.state.resetAt > now();
       if (!publishParkState(homeDir, core.sessionId, parked, core.state.resetAt, allowBackground, fs)) core.writeFailed("park-state");
       if (!ok) core.writeFailed(statePath(homeDir, core.sessionId));
