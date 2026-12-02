@@ -39,6 +39,10 @@ export function parseConfig(raw) {
     if (validNumber(value)) config.waitLimitMs[key] = value;
     else warnings.push(`waitLimitMs.${key}: invalid value`);
   }
+  // A pre-split opt-out still vetoes optional background work while this provider is parked.
+  for (const provider of Object.keys(DEFAULTS.waitLimitMs)) {
+    if (raw.warm?.[provider]?.on === false) (config.parkOptOut ??= {})[provider] = true;
+  }
   for (const key of ["enabled", "pollMinIntervalMs", "resumeGraceMs"]) {
     if (raw[key] === undefined) continue;
     if (key === "enabled" ? typeof raw[key] === "boolean" : validNumber(raw[key])) config[key] = raw[key];

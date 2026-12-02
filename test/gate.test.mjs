@@ -404,7 +404,7 @@ test("timers run on the injected clock and the control hook runs first", async (
   } finally { h.cleanup(); }
 });
 
-// ── ROUND 2: reset path, restart rule, owner check, warm in transitions, pre-start gate, core.readUsage ──
+// ── ROUND 2: reset path, restart rule, owner check, pre-start gate, core.readUsage ──
 // These drive the real core through startKeepalive with no feature modules (features = []), so the core
 // contract is tested on its own; the feature modules call these same entry points.
 const CORE_ONLY = [];
@@ -615,7 +615,7 @@ test("core.park with a past resetAt (any caller) normalizes to park-wait/null, r
     assert.equal(core.isParked(), false);
     const seen = [];
     core.onTransition((_prev, next) => seen.push(next.parkState));
-    await core.park({ state: "park-exit", window: "five_hour", resetAt: T0 - 60000, reason: "5h 95%", warm: { on: true, intervalMs: 3300000 } }, { source: "manual" });
+    await core.park({ state: "park-exit", window: "five_hour", resetAt: T0 - 60000, reason: "5h 95%" }, { source: "manual" });
     assert.equal(core.state.parkState, "park-wait");
     assert.equal(core.state.resetAt, null);
     assert.equal(core.canParkExit(), false);
@@ -690,4 +690,15 @@ test("a low-headroom second account vetoes optional background work even when th
     assert.equal(view().allowBackground, false);
     assert.equal(view().parked, true);
   } finally { h.cleanup(); }
+});
+
+test("legacy park opt-out applies only to its provider and follows config reload", async t => {
+  for (const [provider, allowed] of [["anthropic-subscription", false], ["chatgpt-subscription", true]]) {
+    const write = (h, on) => h.writeHomeJson(".omo/keepalive/config.json", { warm: { [provider]: {on} } });
+    const { h, core } = setup({branch: PRIOR_TURN, beforeStart: h => write(h, false)});
+    t.after(() => h.cleanup()); await h.fire("session_start", {reason:"startup"});
+    const view = () => h.readHomeJson(".omo/keepalive/park-state/s1.json");
+    assert.equal(view().parked, true); assert.equal(view().allowBackground, allowed);
+    write(h, true); await core.applyConfigChange(); assert.equal(view().allowBackground, true);
+  }
 });

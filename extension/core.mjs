@@ -310,6 +310,7 @@ export function createCore(pi, { config, deps = {} } = {}) {
       const ok = saveState({ homeDir, sessionId: core.sessionId, state: core.state, fs });
       const parked = core.enabled() && core.isParked();
       const allowBackground = parked && core.state.parkState === "park-wait" && !core.isLatecomer()
+        && core.lane?.provider != null && !config.parkOptOut?.[core.lane.provider]
         && !core.state.parkExit?.held && core.state.source !== "reactive" && Number.isFinite(core.state.util) && core.state.util < 99
         && !core.state.snapshots.some(account => account.windows?.some(w => w.utilization >= 99))
         && core.state.resetAt > now();
@@ -371,7 +372,7 @@ export function createCore(pi, { config, deps = {} } = {}) {
       if (stamp === loadedConfigStamp) return { changed: false, warnings: [] };
       loadedConfigStamp = stamp;
       const loaded = loadConfig({ env, homeDir, fs });
-      for (const key of ["thresholds", "waitLimitMs", "pollMinIntervalMs", "resumeGraceMs"]) config[key] = loaded.config[key];
+      for (const key of ["thresholds", "waitLimitMs", "parkOptOut", "pollMinIntervalMs", "resumeGraceMs"]) config[key] = loaded.config[key];
       for (const fn of configReloadFns) {
         try { fn(loaded.warnings); } catch (error) { core.recordError("config-reload", error); }
       }

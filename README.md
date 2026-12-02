@@ -50,6 +50,8 @@ Values can be changed with `/keepalive set`; file edits reach every running sess
 
 `~/.omo/keepalive/park-state/<encodeURIComponent(sessionId)>.json` is atomically replaced only when the public state changes. `resetAt` is Unix milliseconds or null. `allowBackground` permits optional background requests only in an eligible parked session with quota headroom. The health record below is unchanged.
 
+Migration: an existing `warm.<provider>.on: false` in keepalive config still publishes `allowBackground: false` during a park on that subscription (`anthropic-subscription` or `chatgpt-subscription`). It does not change idle warming outside a park or goal resumption.
+
 ```json
 {"v":1,"sessionId":"example","parked":false,"resetAt":null,"allowBackground":false}
 ```

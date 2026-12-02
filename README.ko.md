@@ -50,6 +50,8 @@ omo가 저장소를 `~/.omo/agent/git/github.com/yjacket/omo-keepalive`에 클�
 
 `~/.omo/keepalive/park-state/<encodeURIComponent(sessionId)>.json`: 세션마다 내용이 달라질 때만 원자적으로 교체한다. `resetAt`은 Unix 밀리초(모르면 null), `allowBackground`는 한도 대기 중 여유가 있을 때만 참이다. 아래 health 기록과는 별개다.
 
+분리 전 `warm.<provider>.on: false`는 계속 적용된다. 해당 구독(`anthropic-subscription` 또는 `chatgpt-subscription`)의 대기 파일에 `allowBackground: false`가 기록된다. 대기하지 않을 때의 keepwarm 설정이나 goal 재개에는 영향을 주지 않는다.
+
 ```json
 {"v":1,"sessionId":"example","parked":false,"resetAt":null,"allowBackground":false}
 ```
