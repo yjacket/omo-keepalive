@@ -173,7 +173,6 @@ test('lane-policy: two chatgpt accounts both at 96% returns park-wait', () => {
   const result = decide({ snapshots, config: defaultConfig, now });
   assert.strictEqual(result.state, 'park-wait');
   assert.strictEqual(result.window, 'seven_day');
-  assert.strictEqual(result.warm.on, true);
 });
 
 test('lane-policy: resolver + policy with missing auth.json returns ok', () => {
@@ -268,7 +267,7 @@ test('lane-policy: claude above threshold with long wait time returns park-exit'
   assert.strictEqual(result.state, 'park-exit');
 });
 
-test('lane-policy: 99% utilization disables warm', () => {
+test('lane-policy: 99% utilization still parks', () => {
   const lane = resolveLane({
     model: { api: 'claude-sdk-oauth' },
     branch: [],
@@ -298,10 +297,9 @@ test('lane-policy: 99% utilization disables warm', () => {
 
   const result = decide({ snapshots, config: defaultConfig, now });
   assert.strictEqual(result.state, 'park-wait');
-  assert.strictEqual(result.warm.on, false);
 });
 
-test('lane-policy: 100% with overage enabled disables warm', () => {
+test('lane-policy: 100% with overage enabled still parks', () => {
   const lane = resolveLane({
     model: { api: 'claude-sdk-oauth' },
     branch: [],
@@ -331,7 +329,6 @@ test('lane-policy: 100% with overage enabled disables warm', () => {
 
   const result = decide({ snapshots, config: defaultConfig, now });
   assert.strictEqual(result.state, 'park-wait');
-  assert.strictEqual(result.warm.on, false);
 });
 
 test('lane-policy: unknown provider from resolver returns ok in policy', () => {

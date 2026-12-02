@@ -64,7 +64,7 @@ test("an account-wide blockedUntil still parks even when the text names a model"
   } finally { h.cleanup(); }
 });
 
-test("limit error with blockedUntil parks to that time and never warms", async () => {
+test("limit error with blockedUntil parks to that time", async () => {
   const { h, core } = setup();
   try {
     h.writeHomeJson(".omo/agent/auth.json", {
@@ -75,8 +75,6 @@ test("limit error with blockedUntil parks to that time and never warms", async (
     assert.equal(core.isParked(), true);
     assert.equal(core.state.resetAt, T0 + 2 * 3600000);
     assert.equal(core.state.source, "reactive");
-    assert.equal(core.state.warm.on, false);
-    assert.equal(core.canWarm(), false);
   } finally { h.cleanup(); }
 });
 
@@ -408,7 +406,6 @@ test("ROUND 5: 30-minute recheck at 95% with a PAST reset parks without a deadli
     assert.equal(core.isParked(), true);
     assert.equal(core.state.parkState, "park-wait");
     assert.equal(core.state.resetAt, null);
-    assert.equal(core.state.warm.on, false);
     assert.equal(seen.includes("park-exit"), false);
     assert.equal(h.shutdownCalls.length, 0);
     assert.deepEqual(h.clock.pendingTimers(), [checkAt + 60000]);

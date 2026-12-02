@@ -37,6 +37,14 @@ export function statePath(homeDir, sessionId) {
   return join(keepaliveDir(homeDir), "state", `${sanitizeId(sessionId)}.json`);
 }
 
+// The stable, public view excludes goal and account details. Repeated polls do not change its mtime.
+export function publishParkState(homeDir, sessionId, parked, resetAt, allowBackground, fs = nodeFs) {
+  const path = join(keepaliveDir(homeDir), "park-state", encodeURIComponent(sessionId) + ".json");
+  const next = { v: 1, sessionId, parked, resetAt: parked && Number.isFinite(resetAt) ? resetAt : null, allowBackground };
+  const prev = readJson(path, fs);
+  return JSON.stringify(prev) === JSON.stringify(next) || writeJsonAtomic(path, next, fs);
+}
+
 export function snapshotPath(homeDir, provider, account) {
   const digest = createHash("sha1").update(String(account)).digest("hex");
   return join(keepaliveDir(homeDir), "usage", `${sanitizeId(provider)}-${digest}.json`);

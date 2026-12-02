@@ -142,7 +142,6 @@ test("shutdown waits for children: wake count 1 holds park-wait, drain to 0 writ
     assert.equal(p.records().length, 0);
     assert.equal(p.h.shutdownCalls.length, 0);
     assert.equal(p.core.state.parkState, "park-wait");
-    assert.equal(p.core.canWarm(), false);
     assert.equal(p.core.state.parkExit.holdReason, "children-running");
     await p.wake(0);
     assert.equal(p.records().length, 0, "the exit waits for the next agent_settled");
@@ -166,7 +165,6 @@ for (const source of ["senpi-codemode", "terminal-background-sessions", "termina
       assert.equal(p.records().length, 0);
       assert.equal(p.h.shutdownCalls.length, 0);
       assert.equal(p.core.state.parkState, "park-wait");
-      assert.equal(p.core.state.warm.on, false);
       assert.equal(p.core.state.parkExit.holdReason, `background-running:${source}`);
       // Later boundaries and ticks re-attempt and keep holding while the count stays above zero.
       await p.h.runTurn();
@@ -354,7 +352,6 @@ test("F1: fresh start over the limit, no turn ever -> park-wait 'start-gate', T7
     await p.startOnly();
     assert.equal(p.core.state.parkState, "park-wait");
     assert.equal(p.core.state.parkExit.holdReason, "start-gate");
-    assert.equal(p.core.state.warm.on, false);
     assert.equal(p.core.timers.has("resume"), true, "T7 resume timer armed");
     assert.equal(p.records().length, 0);
     assert.equal(p.h.shutdownCalls.length, 0);
@@ -533,7 +530,7 @@ for (const [label, opts] of [
   ["terminal.kind unknown without a self-launcher", { env: {} }],
   ["terminal.kind unknown with a failing self-launcher", { env: {}, selfLaunch: { register: async () => ({ ok: false, reason: "x" }) } }],
 ]) {
-  test(`${label} -> no record, no shutdown, state park-wait without warming`, async () => {
+  test(`${label} -> no record, no shutdown, state park-wait`, async () => {
     const p = proc(opts);
     try {
       if (opts.stopped) p.h.writeHomeJson(".omo-health/daemon.json", { ts: T0, stoppedMs: T0 });
@@ -541,8 +538,6 @@ for (const [label, opts] of [
       assert.equal(p.records().length, 0);
       assert.equal(p.h.shutdownCalls.length, 0);
       assert.equal(p.core.state.parkState, "park-wait");
-      assert.equal(p.core.state.warm.on, false);
-      assert.equal(p.core.canWarm(), false);
       assert.equal(p.h.goalStore.goal.status, "paused");
       assert.equal(p.h.readHomeJson(".omo/keepalive/state/s1.json").parkState, "park-wait");
     } finally { p.h.cleanup(); }

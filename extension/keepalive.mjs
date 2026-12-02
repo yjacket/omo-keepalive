@@ -5,15 +5,13 @@ import { createCore } from "./core.mjs";
 import * as events from "./events.mjs";
 import * as command from "./command.mjs";
 import * as resume from "./resume.mjs";
-import * as warm from "./warm.mjs";
-import * as backstop from "./backstop.mjs";
 import * as parkExit from "./park-exit.mjs";
 import * as reactive from "./reactive.mjs";
 
 const CHILD_ENV = ["OMO_SENPI_TASK_RPC_CHILD", "SENPI_TASK_MEMBER", "SENPI_TASK_MEMBER_TASK_ID"];
 // Fixed install order: events first so every later transition is published, command second so the
 // control-file reader is in place before any timer exists.
-export const FEATURES = [events, command, resume, warm, backstop, parkExit, reactive];
+export const FEATURES = [events, command, resume, parkExit, reactive];
 
 export default (pi) => startKeepalive(pi);
 

@@ -49,6 +49,12 @@ test("publishes each park-state transition and persists parkState", async (t) =>
   }), [{ install }]);
 
   await h.fire("session_start", { type: "session_start" });
+  const file = ".omo/keepalive/park-state/s1.json";
+  assert.deepEqual(h.readHomeJson(file), { v: 1, sessionId: "s1", parked: true, resetAt: 2000, allowBackground: false });
+  const path = `${core.homeDir}/${file}`;
+  nodeFs.utimesSync(path, 1000, 1000);
+  core.persist();
+  assert.equal(nodeFs.statSync(path).mtimeMs, 1000000);
   usage = snapshot(50, 3000);
   await h.clock.tick(60000);
   await h.fire("turn_end", { type: "turn_end" });
@@ -59,6 +65,7 @@ test("publishes each park-state transition and persists parkState", async (t) =>
   ]);
   assert.equal(h.readHomeJson(".omo/keepalive/state/s1.json").parkState, "ok");
   assert.equal(core.state.parkState, "ok");
+  assert.deepEqual(h.readHomeJson(file), { v: 1, sessionId: "s1", parked: false, resetAt: null, allowBackground: false });
 });
 
 test("no pi.events listeners does not throw", async (t) => {

@@ -165,97 +165,6 @@ test("manual park under the threshold parks nothing and prints one Korean line s
   assert.match(h.notifications.at(-1).text, /^keepalive: 지금은 사용량이 임계치 아래/);
 });
 
-test("the bare command shows the three groups: limit, cache, records", async (t) => {
-  const h = await setup(t);
-  h.writeHomeJson(".omo-keepwarm/config.json", { v: 1, mode: "on" });
-  await h.command.handler("", h.ctx);
-  const lines = h.notifications.at(-1).text.split("\n");
-  assert.deepEqual(lines.filter((l) => !l.startsWith(" ")).map((l) => l.slice(0, 2)), ["한도", "캐시", "기록"]);
-  // This fixture parks before the session's first turn, so it is a latecomer and keepalive forbids warming.
-  assert.equal(h.core.isLatecomer(), true);
-  assert.equal(lines.find((l) => l.startsWith("캐시")), "캐시  🩵 새 세션");
-  assert.equal(lines.find((l) => l.startsWith("기록")), "기록  오늘 ping 0 · 적중 0 · 아낌 0");
-  assert.equal(lines.at(-1), "      7일 식은 복귀 0/0 · 아낌 0");
-});
-
-test("without a cache-warming config the screen says warming is off", async (t) => {
-  const h = await setup(t);
-  await h.command.handler("status", h.ctx);
-  assert.ok(h.notifications.at(-1).text.split("\n").includes("캐시  🩵 꺼짐"));
-});
-
-test("set expiry and set habit change the cache-warming config", async (t) => {
-  const h = await setup(t);
-  h.writeHomeJson(".omo-keepwarm/config.json", { v: 1, mode: "on" });
-  await h.command.handler("set expiry claude-subscription 4h", h.ctx);
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json").expiry["claude-subscription"], 240);
-  await h.command.handler("set habit --return-rate 0.5 --median 20m --t90 3h", h.ctx);
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json").habit.p, 0.5);
-  await h.command.handler("set habit auto", h.ctx);
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json").habit, "auto");
-  await h.command.handler("set nothing 1", h.ctx);
-  assert.match(h.notifications.at(-1).text, /^Usage: \/keepalive/);
-});
-
-test("set expiry and set habit without a value show the current values and write nothing", async (t) => {
-  const h = await setup(t);
-  await h.command.handler("set expiry", h.ctx);
-  assert.match(h.notifications.at(-1).text, /^claude-subscription {2}TTL .*\n.*\n {2}steps: 0 · 1h · .*\[5h\]/);
-  await h.command.handler("set expiry claude-subscription", h.ctx);
-  assert.match(h.notifications.at(-1).text, /\nclaude-subscription steps: 0 · 1h · 2h/);
-  await h.command.handler("set habit", h.ctx);
-  assert.match(h.notifications.at(-1).text, /^habit default \(p /);
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json"), null);
-});
-
-test("set mode changes the cache-warming config", async (t) => {
-  const h = await setup(t);
-  await h.command.handler("set mode shadow", h.ctx);
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json").mode, "shadow");
-  await h.command.handler("set mode on", h.ctx);
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json").mode, "on");
-  assert.equal(h.notifications.at(-1).text, "keepalive: 캐시 데우기 on");
-});
-
-test("set backstop off then on writes the cache-warming config", async (t) => {
-  const h = await setup(t);
-  h.writeHomeJson(".omo-keepwarm/config.json", { v: 1, mode: "on" });
-  await h.command.handler("set backstop off", h.ctx);
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json").backstop, "off");
-  assert.equal(h.notifications.at(-1).text, "keepalive: backstop 붙잡기 off");
-  await h.command.handler("set backstop on", h.ctx);
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json").backstop, "on");
-  assert.equal(h.notifications.at(-1).text, "keepalive: backstop 붙잡기 on");
-});
-
-test("invalid set backstop prints usage and leaves config unchanged", async (t) => {
-  const h = await setup(t);
-  h.writeHomeJson(".omo-keepwarm/config.json", { v: 1, mode: "on" });
-  const before = h.readHomeJson(".omo-keepwarm/config.json");
-  await h.command.handler("set backstop maybe", h.ctx);
-  const text = h.notifications.at(-1).text;
-  assert.match(text, /^Usage: \/keepalive/);
-  assert.match(text, /set backstop on\|off/);
-  assert.deepEqual(h.readHomeJson(".omo-keepwarm/config.json"), before);
-});
-
-test("invalid set mode prints usage and leaves config unchanged", async (t) => {
-  const h = await setup(t);
-  h.writeHomeJson(".omo-keepwarm/config.json", { v: 1, mode: "on" });
-  const before = h.readHomeJson(".omo-keepwarm/config.json");
-  await h.command.handler("set mode maybe", h.ctx);
-  assert.match(h.notifications.at(-1).text, /^Usage: \/keepalive/);
-  assert.deepEqual(h.readHomeJson(".omo-keepwarm/config.json"), before);
-});
-
-test("status identifies an inert cache-warming instance", async (t) => {
-  const h = await setup(t);
-  h.writeHomeJson(".omo-keepwarm/config.json", { v: 1, mode: "on" });
-  h.core.keepwarm = { controller: { snapshot: () => ({}) }, isInert: () => true };
-  await h.command.handler("status", h.ctx);
-  assert.ok(h.notifications.at(-1).text.split("\n").includes("캐시  🩵 다른 인스턴스"));
-});
-
 test("text settings list, update thresholds, reject invalid values, and complete", async (t) => {
   const h = await setup(t);
   const definition = h.commands.get("keepalive");
@@ -269,10 +178,6 @@ test("text settings list, update thresholds, reject invalid values, and complete
   assert.equal(h.core.config.thresholds.fiveHour, 90);
   assert.ok(definition.getArgumentCompletions("set th").some((x) => x.value === "set threshold"));
   assert.ok(definition.getArgumentCompletions("").some((x) => x.value === "set"));
-  const habit = definition.getArgumentCompletions("set habit ");
-  assert.ok(habit.some((x) => x.value === "set habit p"));
-  assert.ok(habit.some((x) => x.value === "set habit manual"));
-  assert.equal(habit.filter((x) => x.value === "set habit auto").length, 1);
 });
 
 test("text prefix lists settings and a threshold change releases a park", async (t) => {
@@ -283,22 +188,7 @@ test("text prefix lists settings and a threshold change releases a park", async 
   assert.equal(h.core.isParked(), false);
 });
 
-test("habit manual freezes effective values on a fresh home", async (t) => {
-  const h = await setup(t);
-  await h.command.handler("set habit manual", h.ctx);
-  assert.deepEqual(h.readHomeJson(".omo-keepwarm/config.json").habit, {
-    p: 0.81, medianMinutes: 10.5, t90Minutes: 140,
-  });
-  // A median at or past the 90% time moves the 90% time up, as the screen does.
-  await h.command.handler("set habit m 3h", h.ctx);
-  assert.deepEqual(h.readHomeJson(".omo-keepwarm/config.json").habit, {
-    p: 0.81, medianMinutes: 180, t90Minutes: 240,
-  });
-  await h.command.handler("set expiry claude-subscription", h.ctx);
-  assert.match(h.notifications.at(-1).text, /^usage: \/keepalive set expiry/);
-});
-
-test("TUI settings screen opens, saves a threshold, and focuses expiry", async (t) => {
+test("TUI settings screen opens, saves a threshold, and focuses wait", async (t) => {
   const h = await setup(t);
   const calls = [];
   let component;
@@ -332,9 +222,8 @@ test("TUI settings screen opens, saves a threshold, and focuses expiry", async (
   assert.equal(h.core.isParked(), false);
   component.handleInput("q");
   assert.equal(closed, true);
-  await h.command.handler("set expiry", ctx);
-  rendered = component.render(100).join("\n");
-  assert.match(rendered, /▸ Claude 구독/);
+  await h.command.handler("set wait claude", ctx);
+  assert.match(component.render(100).join("\n"), /▸ Claude 리셋/);
 });
 
 test("a tall terminal shows every setting row without scrolling", async (t) => {
@@ -351,33 +240,9 @@ test("a tall terminal shows every setting row without scrolling", async (t) => {
   };
   const tall = await open(50);
   assert.match(tall, /5시간 임계치/);
-  assert.match(tall, /90%가 돌아오는 시간/);
+  assert.match(tall, /ChatGPT 리셋/);
   const short = await open(24);
   assert.match(short, /5시간 임계치/);
   assert.doesNotMatch(short, /90%가 돌아오는 시간/);
   assert.ok(short.split("\n").length <= Math.floor(24 * 0.8), "the screen fits in 80% of a 24-row terminal");
-});
-
-test("registered habit text aliases and setting write failures", async (t) => {
-  const h = await setup(t);
-  h.writeHomeJson(".omo-keepwarm/config.json", { v: 1, mode: "on", habit: { futureKey: 7, p: 0.8, medianMinutes: 10, t90Minutes: 140 } });
-  await h.command.handler("set habit p 0.7", h.ctx);
-  assert.equal(h.notifications.at(-1).text, "keepalive: 돌아오는 비율 70%");
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json").habit.p, 0.7);
-  assert.equal(h.notifications.at(-1).text, "keepalive: 돌아오는 비율 70%");
-  await h.command.handler("set habit m 15m", h.ctx);
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json").habit.medianMinutes, 15);
-  await h.command.handler("set habit manual", h.ctx);
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json").habit.p, 0.7);
-  await h.command.handler("set habit auto", h.ctx);
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json").habit, "auto");
-  assert.match(h.notifications.at(-1).text, /habit default/);
-  h.writeHomeJson(".omo-keepwarm/config.json", { v: 1, mode: "on", habit: { futureKey: 7, p: 0.8, medianMinutes: 10, t90Minutes: 140 } });
-  await h.command.handler("set habit --return-rate 0.5 --median 20m --t90 3h", h.ctx);
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json").habit.futureKey, 7);
-  h.writeHomeJson(".omo-keepwarm/config.json", "not-json");
-  await h.command.handler("set mode on", h.ctx);
-  assert.equal(h.notifications.at(-1).level, "warning");
-  assert.match(h.notifications.at(-1).text, /^keepalive: 설정을 저장하지 못했습니다/);
-  assert.equal(h.readHomeJson(".omo-keepwarm/config.json"), null);
 });

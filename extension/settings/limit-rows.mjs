@@ -1,6 +1,6 @@
 import {
-  formatDuration, formatDurationToken, formatOnOff, formatPercent,
-  parseDuration, parseOnOff, parsePercent, withValue,
+  formatDuration, formatDurationToken, formatPercent,
+  parseDuration, parsePercent, withValue,
 } from "./format.mjs";
 
 const WAIT_STEPS = [0, 30, 60, 120, 180, 240, 300, 360, 480, 720, 1440];
@@ -46,30 +46,11 @@ function waitRow(lane, provider, label, defaultValue) {
   };
 }
 
-function parkWarmRow(lane, provider, label) {
-  return {
-    id: `park-warm.${lane}`, group: "한도", label,
-    hint: "리셋을 기다리는 동안에도 캐시를 데워, 다시 시작할 때 캐시를 그대로 씁니다",
-    file: "keepalive", valueHelp: "on|off",
-    read: (snap) => snap.keepalive.warm[provider].on,
-    defaultValue: () => true,
-    steps: () => [true, false],
-    format: formatOnOff,
-    toText: (value) => value ? "on" : "off",
-    parse: parseOnOff,
-    apply: (draft, value) => {
-      draft.warm = { ...draft.warm, [provider]: { ...draft.warm?.[provider], on: value } };
-    },
-  };
-}
-
 export function limitRows() {
   return [
     thresholdRow("threshold.5h", "5시간 임계치", "5시간 사용량이 이 값에 닿으면 한도 대기를 겁니다", "fiveHour", "five_hour", 90),
     thresholdRow("threshold.7d", "7일 임계치", "7일 사용량이 이 값에 닿으면 한도 대기를 겁니다", "sevenDay", "seven_day", 95),
     waitRow("claude", PROVIDERS.claude, "Claude 리셋 기다리기", 240),
     waitRow("chatgpt", PROVIDERS.chatgpt, "ChatGPT 리셋 기다리기", 120),
-    parkWarmRow("claude", PROVIDERS.claude, "Claude 기다리는 동안 데우기"),
-    parkWarmRow("chatgpt", PROVIDERS.chatgpt, "ChatGPT 기다리는 동안 데우기"),
   ];
 }

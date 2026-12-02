@@ -238,7 +238,7 @@ test("policy.mjs table tests", async (t) => {
   });
 
   // Row 12: 99% utilization -> park but warm.on = false
-  await t.test("row 12: 99% utilization -> warm.on = false", () => {
+  await t.test("row 12: 99% utilization still parks", () => {
     const resetAt = now + 7200000;
     const result = decide({
       snapshots: [{
@@ -252,11 +252,10 @@ test("policy.mjs table tests", async (t) => {
       now
     });
     assert.equal(result.state, "park-wait");
-    assert.equal(result.warm.on, false);
   });
 
-  // Row 13: 100% with overage enabled -> warm.on = false
-  await t.test("row 13: 100% with overage enabled -> warm.on = false", () => {
+  // Row 13: 100% with overage enabled still parks
+  await t.test("row 13: 100% with overage enabled still parks", () => {
     const resetAt = now + 7200000;
     const result = decide({
       snapshots: [{
@@ -270,7 +269,6 @@ test("policy.mjs table tests", async (t) => {
       now
     });
     assert.equal(result.state, "park-wait");
-    assert.equal(result.warm.on, false);
   });
 
   // Row 14: Unknown provider -> ok
@@ -332,7 +330,7 @@ test("policy.mjs table tests", async (t) => {
 });
 
 test("adversarial inputs", async (t) => {
-  await t.test("multi-account unknown reset does not disable known-window warm checks", () => {
+  await t.test("multi-account unknown reset uses the known reset", () => {
     const result = decide({
       snapshots: [
         {
@@ -354,7 +352,6 @@ test("adversarial inputs", async (t) => {
       now
     });
     assert.equal(result.state, "park-wait");
-    assert.equal(result.warm.on, true);
   });
 
   // NaN utilization
@@ -437,7 +434,6 @@ test("adversarial inputs", async (t) => {
     assert.deepEqual(result, {
       state: "park-wait",
       resetAt: null,
-      warm: { on: false },
       reason: "over threshold; reset unknown"
     });
   });
@@ -560,19 +556,4 @@ test("edge cases", async (t) => {
     assert.match(result.reason, /^(5h|7d) \d+%$/);
   });
 
-  // warm.on passed through (when and how often to ping is keepwarm's lane table)
-  await t.test("warm config passed through", () => {
-    const result = decide({
-      snapshots: [{
-        provider: "anthropic-subscription",
-        account: "default",
-        windows: [{ kind: "five_hour", utilization: 90, resetAt: now + 7200000 }],
-        overageEnabled: false,
-        source: "endpoint"
-      }],
-      config: defaultConfig,
-      now
-    });
-    assert.deepEqual(result.warm, { on: true });
-  });
 });

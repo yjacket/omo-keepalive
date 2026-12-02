@@ -203,8 +203,7 @@ export function install(core) {
     my().held = true;
     my().holdReason = reason;
     if (s.parkState === "park-exit") {
-      await core.park({ state: "park-wait", window: s.window, resetAt: s.resetAt, reason: s.reason, util: s.util,
-        warm: { ...(s.warm ?? {}), on: false } }, { source: s.source ?? "poll" });
+      await core.park({ state: "park-wait", window: s.window, resetAt: s.resetAt, reason: s.reason, util: s.util }, { source: s.source ?? "poll" });
     }
     core.persist();
   }

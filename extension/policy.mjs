@@ -105,7 +105,6 @@ export function decide({ snapshots, config, now }) {
     return {
       state: "park-wait",
       resetAt: null,
-      warm: { on: false },
       reason: "over threshold; reset unknown"
     };
   }
@@ -127,36 +126,12 @@ export function decide({ snapshots, config, now }) {
   // Park-wait only if reset is in future and within waitLimit; otherwise park-exit
   const state = (timeUntilReset > 0 && timeUntilReset <= waitLimitMs) ? "park-wait" : "park-exit";
 
-  // Determine warm.on
-  // False when: lane's warm is off, utilization >= 99, or overage enabled with utilization >= 100
-  const warmConfig = config.warm[provider];
-  let warmOn = warmConfig?.on ?? false;
-  
-  if (warmOn) {
-    // Check all accounts for no-warm conditions
-    for (const binding of knownBindings) {
-      
-      // 99% or higher means no warm
-      if (binding.window.utilization >= 99) {
-        warmOn = false;
-        break;
-      }
-      
-      // Overage enabled + 100% = no warm
-      if (binding.overageEnabled && binding.window.utilization >= 100) {
-        warmOn = false;
-        break;
-      }
-    }
-  }
-
   const reason = `${bindingWindow.kind === "five_hour" ? "5h" : "7d"} ${bindingWindow.utilization}%`;
 
   return {
     state,
     window: bindingWindow.kind,
     resetAt: providerResetAt,
-    warm: { on: warmOn },
     reason
   };
 }

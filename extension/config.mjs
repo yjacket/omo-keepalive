@@ -8,12 +8,6 @@ export const DEFAULTS = {
     "anthropic-subscription": 14400000,
     "chatgpt-subscription": 7200000,
   },
-  // Whether the keepwarm feature may warm a session while it waits in park-wait. When and how often it pings is
-  // keepwarm's lane table, not this config.
-  warm: {
-    "anthropic-subscription": { on: true },
-    "chatgpt-subscription": { on: true },
-  },
   enabled: true,
   pollMinIntervalMs: 60000,
   resumeGraceMs: 60000,
@@ -30,7 +24,7 @@ export function parseConfig(raw) {
   const config = structuredClone(DEFAULTS);
   const warnings = [];
   if (!isRecord(raw)) return { config, warnings: ["config: expected an object"] };
-  for (const key of ["thresholds", "waitLimitMs", "warm"]) {
+  for (const key of ["thresholds", "waitLimitMs"]) {
     if (raw[key] !== undefined && !isRecord(raw[key])) warnings.push(`${key}: expected an object`);
   }
   for (const key of ["fiveHour", "sevenDay"]) {
@@ -44,18 +38,6 @@ export function parseConfig(raw) {
     if (value === undefined) continue;
     if (validNumber(value)) config.waitLimitMs[key] = value;
     else warnings.push(`waitLimitMs.${key}: invalid value`);
-  }
-  for (const lane of Object.keys(DEFAULTS.warm)) {
-    const value = raw.warm?.[lane];
-    if (value === undefined) continue;
-    if (!isRecord(value)) {
-      warnings.push(`warm.${lane}: expected an object`);
-      continue;
-    }
-    if (value.on !== undefined) {
-      if (typeof value.on === "boolean") config.warm[lane].on = value.on;
-      else warnings.push(`warm.${lane}.on: invalid value`);
-    }
   }
   for (const key of ["enabled", "pollMinIntervalMs", "resumeGraceMs"]) {
     if (raw[key] === undefined) continue;

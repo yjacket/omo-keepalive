@@ -8,22 +8,20 @@ function snapshot(overrides = {}) {
     keepalive: {
       thresholds: { fiveHour: 90, sevenDay: 95 },
       waitLimitMs: { "anthropic-subscription": 240 * 60000, "chatgpt-subscription": 120 * 60000 },
-      warm: { "anthropic-subscription": { on: true }, "chatgpt-subscription": { on: true } },
     },
     usage: { five_hour: 95, seven_day: null },
     ...overrides,
   };
 }
 
-test("limit rows expose the six exact keepalive settings", () => {
+test("limit rows expose the four exact keepalive settings", () => {
   const rows = limitRows();
   assert.deepEqual(rows.map(({ id }) => id), [
     "threshold.5h", "threshold.7d", "wait.claude", "wait.chatgpt",
-    "park-warm.claude", "park-warm.chatgpt",
   ]);
   const snap = snapshot();
-  assert.deepEqual(rows.map((row) => row.read(snap)), [90, 95, 240, 120, true, true]);
-  assert.deepEqual(rows.map((row) => row.defaultValue(snap)), [90, 95, 240, 120, true, true]);
+  assert.deepEqual(rows.map((row) => row.read(snap)), [90, 95, 240, 120]);
+  assert.deepEqual(rows.map((row) => row.defaultValue(snap)), [90, 95, 240, 120]);
 });
 
 test("threshold rows format usage, parse values, and suggest common thresholds", () => {
@@ -58,23 +56,6 @@ test("wait rows merge off-grid values and step to the next valid duration", () =
   assert.equal(claude.parse("-1"), undefined);
 });
 
-test("park-warm rows format, parse, and apply without losing unrelated data", () => {
-  const row = limitRows()[4];
-  const snap = snapshot();
-  assert.equal(row.format(true, snap), "켜짐");
-  assert.equal(row.format(false, snap), "꺼짐");
-  assert.equal(row.toText(false), "off");
-  assert.equal(row.parse("on"), true);
-  assert.equal(row.parse("off"), false);
-  const draft = { thresholds: { fiveHour: 90 }, warm: { other: { on: false } }, x: 1 };
-  row.apply(draft, false);
-  assert.deepEqual(draft, {
-    thresholds: { fiveHour: 90 },
-    warm: { other: { on: false }, "anthropic-subscription": { on: false } },
-    x: 1,
-  });
-});
-
 test("threshold apply preserves unrelated draft keys", () => {
   const row = limitRows()[1];
   const draft = { thresholds: { fiveHour: 90 }, x: 1 };
@@ -82,20 +63,13 @@ test("threshold apply preserves unrelated draft keys", () => {
   assert.deepEqual(draft, { thresholds: { fiveHour: 90, sevenDay: 97 }, x: 1 });
 });
 
-test("wait and park-warm apply preserve sibling provider settings", () => {
-  const [,, wait, , , parkChatgpt] = limitRows();
+test("wait apply preserve sibling provider settings", () => {
+  const [,, wait] = limitRows();
   const draft = {
     waitLimitMs: { "chatgpt-subscription": 500 },
-    warm: { "anthropic-subscription": { on: true }, extra: 2 },
   };
   wait.apply(draft, 360);
-  parkChatgpt.apply(draft, false);
   assert.deepEqual(draft, {
     waitLimitMs: { "chatgpt-subscription": 500, "anthropic-subscription": 21600000 },
-    warm: {
-      "anthropic-subscription": { on: true },
-      "chatgpt-subscription": { on: false },
-      extra: 2,
-    },
   });
 });
