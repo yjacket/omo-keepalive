@@ -111,7 +111,8 @@ import * as nodeFs from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { bundledGoalStore } from "./bundled-goal-store.mjs";
+import { bundledGoalStore, goalFileStore } from "./bundled-goal-store.mjs";
+import { lockGoalFile, serializeByKey } from "./goal-file-lock.mjs";
 import { decide, overWindows } from "./policy.mjs";
 import { readAuthJson, resolveLane } from "./lane.mjs";
 import { readUsage as defaultReadUsage } from "./usage.mjs";
@@ -213,7 +214,17 @@ export function senpiDistCandidates({ env = process.env, argv1 = process.argv[1]
 // senpi's goal store (dist/core/extensions/builtin/goal/{store,store-ref}.js), loaded by deriving the dist path the
 // way omo-rollover does, widened for the bundled layout (argv[1] = dist/bundle/cli.js). The store is file-backed with
 // its own lock, so this module instance and senpi's bundled copy see the same goal. Never throws on load.
+// When none of those loads (the standalone omo binary: no public goal API, argv[1] is a virtual B:/~BUN path, no
+// chunk files), each call falls back to ctx.goalStoreFile under goal-file-lock.mjs, the engine's lock protocol.
+// The fallback writes only what it recognises: an unknown goal file, an unknown lock, or a lock still held after the
+// engine's 15 s wait stops the call before any write, and the error (state.lastError) says so.
 export function createSenpiGoalStore({ env = process.env, argv1 = process.argv[1], fs = nodeFs } = {}) {
+  const file = goalFileStore(() => ({ lockWithLossHandling: lockGoalFile, serializeByKey }));
+  const stop = (op) => async (ctx, ...args) => {
+    try { return await op(ctx, ...args); }
+    catch (error) { throw new Error(`senpi goal store fallback stopped, goal file left untouched: ${errText(error)}`, { cause: error }); }
+  };
+  const direct = { read: stop(file.read), setStatus: stop(file.setStatus) };
   let loading;
   const load = () => loading ??= (async () => {
     try {
@@ -245,13 +256,13 @@ export function createSenpiGoalStore({ env = process.env, argv1 = process.argv[1
   return {
     async read(ctx) {
       const loaded = await load();
-      if (!loaded) throw new Error("senpi goal store unavailable");
+      if (!loaded) return direct.read(ctx);
       if (loaded.bundled) return loaded.bundled.read(ctx);
       return loaded.store.readGoal(refOf(loaded, ctx));
     },
     async setStatus(ctx, status) {
       const loaded = await load();
-      if (!loaded) throw new Error("senpi goal store unavailable");
+      if (!loaded) return direct.setStatus(ctx, status);
       if (loaded.bundled) return loaded.bundled.setStatus(ctx, status);
       return loaded.store.updateGoal(refOf(loaded, ctx), { status }, "user");
     },

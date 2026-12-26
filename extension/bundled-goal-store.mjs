@@ -14,7 +14,7 @@ function namedChunk(file, source, name) {
   throw new Error(`senpi goal store unavailable: bundle does not import ${name}`);
 }
 
-async function loadLocks(entry) {
+export async function loadLocks(entry) {
   const runner = namedChunk(entry, await readFile(entry, "utf8"), "ExtensionRunner");
   const source = await readFile(runner, "utf8");
   const load = (name) => import(pathToFileURL(namedChunk(runner, source, name)).href);
@@ -75,7 +75,10 @@ function withStatus(goal, status) {
   return next;
 }
 
-export function bundledGoalStore(entry) {
+// The goal file read/write shared by the bundled-engine path (the engine's own lock, imported from its chunks) and the
+// standalone-binary path (goal-file-lock.mjs, the same protocol re-implemented): loadLocks() gives
+// { lockWithLossHandling, serializeByKey }.
+export function goalFileStore(loadLocks) {
   let locks;
   const fileOf = (ctx) => {
     const file = ctx.goalStoreFile;
@@ -86,7 +89,7 @@ export function bundledGoalStore(entry) {
     read: (ctx) => read(fileOf(ctx)),
     async setStatus(ctx, status) {
       const file = fileOf(ctx);
-      const { serializeByKey, lockWithLossHandling } = await (locks ??= loadLocks(entry));
+      const { serializeByKey, lockWithLossHandling } = await (locks ??= loadLocks());
       return serializeByKey(file, async () => {
         const held = await acquire(file, lockWithLossHandling);
         try {
@@ -104,3 +107,5 @@ export function bundledGoalStore(entry) {
     },
   };
 }
+
+export const bundledGoalStore = (entry) => goalFileStore(() => loadLocks(entry));
