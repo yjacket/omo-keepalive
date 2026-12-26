@@ -10,7 +10,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createHarness } from "./harness.mjs";
 import { installedEngine } from "./fixtures/senpi-engine.mjs";
 import { startKeepalive } from "../extension/keepalive.mjs";
-import { createSenpiGoalStore } from "../extension/core.mjs";
+import { createSenpiGoalStore, GOAL_STORE_STOP_STATUS, IDLE_STATUS } from "../extension/core.mjs";
+import { statePath } from "../extension/state.mjs";
 import { loadLocks } from "../extension/bundled-goal-store.mjs";
 import { lockGoalFile } from "../extension/goal-file-lock.mjs";
 
@@ -102,6 +103,38 @@ test("standalone binary: a lock the engine still holds after its 15 s wait stops
     engine.assertHeld();
     await engine.release();
     assert.deepEqual(readdirSync(dirname(file)), ["t1.json"]);
+  } finally { h.cleanup(); }
+});
+
+test("standalone binary: a fallback stop stays in state and the status across a successful usage query, and clears on the next goal write", async () => {
+  const CLAUDE = { provider: "anthropic-subscription", api: "claude-sdk-oauth", id: "claude-fake" };
+  const h = createHarness({ sessionId: "t1", model: CLAUDE, branch: [{ type: "message", message: { role: "assistant", api: "claude-sdk-oauth", content: [] } }], now: T0 });
+  const file = join(h.tmpHome, "extensions", "goal", "t1.json");
+  try {
+    h.writeHomeJson(".omo/agent/auth.json", { "anthropic-subscription": { access: "not-a-real-token" } });
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `${JSON.stringify({ version: 1, goal: GOAL }, null, 2)}\n`);
+    h.ctx.goalStoreFile = file;
+    const readUsage = async () => ({ provider: "anthropic-subscription", account: "default", windows: [{ kind: "five_hour", utilization: 30, resetAt: T0 + 3600_000 }], overageEnabled: false, source: "endpoint" });
+    const core = startKeepalive(h.pi, h.deps({ goalStore: binaryStore(), readUsage }));
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+    const lock = lockDirOf(file);
+    writeFileSync(lock, "not a lock directory");
+    assert.equal(await core.pauseActiveGoal(), null);
+    const stop = core.state.goalStoreStop;
+    assert.match(stop?.reason ?? "", /^senpi goal store fallback stopped, goal file left untouched: unrecognised goal lock .* \(not a directory\)$/);
+    assert.equal(h.statusLines.get("omo-keepalive"), GOAL_STORE_STOP_STATUS);
+    await core.poll({ force: true });
+    assert.equal(core.state.lastError, null, "the usage query succeeded and cleared lastError");
+    assert.deepEqual(core.state.goalStoreStop, stop);
+    assert.deepEqual(JSON.parse(readFileSync(statePath(h.tmpHome, "t1"), "utf8")).goalStoreStop, stop);
+    assert.equal(h.statusLines.get("omo-keepalive"), GOAL_STORE_STOP_STATUS);
+    rmSync(lock);
+    assert.equal(await core.pauseActiveGoal(), "g1");
+    assert.equal(core.state.goalStoreStop, null);
+    assert.equal(JSON.parse(readFileSync(statePath(h.tmpHome, "t1"), "utf8")).goalStoreStop, null);
+    assert.equal(h.statusLines.get("omo-keepalive"), IDLE_STATUS);
+    assert.equal(JSON.parse(readFileSync(file, "utf8")).goal.status, "paused");
   } finally { h.cleanup(); }
 });
 

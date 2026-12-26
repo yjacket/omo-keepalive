@@ -125,6 +125,9 @@ export const STATUS_KEY = "omo-keepalive";
 export const IDLE_STATUS = "🔄";
 // Shown instead of the idle mark while a goal keepalive restarted sits stopped on a policy refusal (reactive.mjs).
 export const REFUSAL_STATUS = "⛔ 거부로 멈춤";
+// Appended to the status while state.goalStoreStop is set: the goal-store fallback stopped without writing.
+export const GOAL_STORE_STOP_STATUS = "⚠ goal 저장 멈춤";
+export const GOAL_STORE_STOP = "EGOALSTORESTOP";
 export const SPAWN_TOOLS = new Set(["task", "task_create"]);
 export const NOTICE_WIDGET_KEY = "keepalive-notice";
 export const GOAL_CONTINUATION_PREFIX = "Continue working toward the active thread goal.";
@@ -167,7 +170,7 @@ const freshState = () => ({
   v: 1, parkState: "ok", armed: false, source: null, window: null, util: null, resetAt: null, reason: null,
   decision: null, snapshots: [], lastPollAt: null, episode: 0, parkedAt: null, episodeNotified: false,
   latecomer: false, hadPriorTurns: false, pausedByKeepalive: null, blocked: 0, mode: "on", lastError: null,
-  lastRelease: null, resumeHold: null, usageHistory: [], goalResume: null, refusalStop: null,
+  lastRelease: null, resumeHold: null, usageHistory: [], goalResume: null, refusalStop: null, goalStoreStop: null,
 });
 
 const USAGE_HISTORY_MS = 3 * 3600_000;
@@ -222,7 +225,9 @@ export function createSenpiGoalStore({ env = process.env, argv1 = process.argv[1
   const file = goalFileStore(() => ({ lockWithLossHandling: lockGoalFile, serializeByKey }));
   const stop = (op) => async (ctx, ...args) => {
     try { return await op(ctx, ...args); }
-    catch (error) { throw new Error(`senpi goal store fallback stopped, goal file left untouched: ${errText(error)}`, { cause: error }); }
+    catch (error) {
+      throw Object.assign(new Error(`senpi goal store fallback stopped, goal file left untouched: ${errText(error)}`, { cause: error }), { code: GOAL_STORE_STOP });
+    }
   };
   const direct = { read: stop(file.read), setStatus: stop(file.setStatus) };
   let loading;
@@ -278,7 +283,31 @@ export function createCore(pi, { config, deps = {} } = {}) {
   const setT = deps.setTimeout ?? globalThis.setTimeout;
   const clearT = deps.clearTimeout ?? globalThis.clearTimeout;
   const readUsage = deps.readUsage ?? defaultReadUsage;
-  const goalStore = deps.goalStore ?? createSenpiGoalStore({ env });
+  const store = deps.goalStore ?? createSenpiGoalStore({ env });
+  // A fallback stop is kept in state.goalStoreStop {at, reason} (so a later usage poll clearing lastError does not
+  // hide it) and marked in the status until a goal read or write succeeds again.
+  const tracked = async (op) => {
+    try {
+      const result = await op();
+      if (core.state.goalStoreStop) {
+        core.state.goalStoreStop = null;
+        core.persist();
+        core.refreshStatus();
+      }
+      return result;
+    } catch (error) {
+      if (error?.code === GOAL_STORE_STOP) {
+        core.state.goalStoreStop = { at: now(), reason: errText(error) };
+        core.persist();
+        core.refreshStatus();
+      }
+      throw error;
+    }
+  };
+  const goalStore = {
+    read: (ctx) => tracked(() => store.read(ctx)),
+    setStatus: (ctx, status) => tracked(() => store.setStatus(ctx, status)),
+  };
   const transitionFns = [];
   const configReloadFns = [];
   const configAppliedFns = [];
@@ -343,8 +372,10 @@ export function createCore(pi, { config, deps = {} } = {}) {
       try {
         const ui = core.lastCtx?.ui;
         const [color, mark] = core.state.refusalStop ? ["warning", REFUSAL_STATUS] : ["dim", IDLE_STATUS];
-        const idle = !vetoed && core.enabled() ? (ui?.theme?.fg?.(color, mark) ?? mark) : undefined;
-        ui?.setStatus?.(STATUS_KEY, text ?? idle);
+        const on = !vetoed && core.enabled();
+        const idle = on ? (ui?.theme?.fg?.(color, mark) ?? mark) : undefined;
+        const stop = on && core.state.goalStoreStop ? (ui?.theme?.fg?.("warning", GOAL_STORE_STOP_STATUS) ?? GOAL_STORE_STOP_STATUS) : undefined;
+        ui?.setStatus?.(STATUS_KEY, stop === undefined ? text ?? idle : [text, stop].filter(Boolean).join(" · "));
       } catch (error) { core.state.lastError = { at: now(), where: "status", message: errText(error) }; }
     },
     // The persistent park / goal-held notice: one TUI widget (ctx.ui.setWidget, senpi extensions/types.d.ts:153), text
